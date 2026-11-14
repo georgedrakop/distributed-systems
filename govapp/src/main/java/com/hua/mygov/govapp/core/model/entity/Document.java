@@ -1,0 +1,64 @@
+package com.hua.mygov.govapp.core.model.entity;
+
+import jakarta.persistence.*;
+import java.time.LocalDateTime;//  ΓΙΑ   ΚΥΚΛΟ  ΖΩΗΣ  ΕΓΓΡΑΦΟΥ
+
+@Entity
+public class Document {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    private  String  documentName;
+    private  String  documentType;
+    private  LocalDateTime  uploadDate;
+    private  String  filePath;// Αποθηκεύει τη διαδρομή του αρχείου στον server ο employee
+
+    @ManyToOne
+    @Column(name="user_id",nullable = false)
+    private User user;
+
+    public Long getId() {
+        return id;
+    }
+    //το   set   γινεται  απο  την  βαση  ειναι  gerated
+    public String getDocumentName() {
+        return documentName;
+    }
+
+    public void setDocumentName(String documentName) {
+        this.documentName = documentName;
+    }
+
+    public String getDocumentType() {
+        return documentType;
+    }
+
+    public void setDocumentType(String documentType) {
+        this.documentType = documentType;
+    }
+
+    public LocalDateTime getUploadDate() {
+        return uploadDate;
+    }
+
+    public void setUploadDate(LocalDateTime uploadDate) {
+        this.uploadDate = uploadDate;
+    }
+
+    public String getFilePath() {
+        return filePath;
+    }
+
+    public void setFilePath(String filePath) {
+        this.filePath = filePath;
+    }
+
+    public User getUser() {
+        return user;
+    }
+
+    public void setUser(User user) {
+        this.user = user;
+    }
+}
