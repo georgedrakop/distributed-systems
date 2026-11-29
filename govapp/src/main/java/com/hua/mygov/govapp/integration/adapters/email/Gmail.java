@@ -32,7 +32,7 @@ public class Gmail extends emailSentPort {
     private long expTime = 0;
 
     public Gmail(RestTemplate restTemplate, EmailVerificationPort emailVerificationPort) {
-        super(emailVerificationPort);   // ← υποχρεωτικό
+        super(emailVerificationPort);
         this.restTemplate = restTemplate;
     }
 
