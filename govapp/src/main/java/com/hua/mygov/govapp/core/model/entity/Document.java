@@ -15,7 +15,7 @@ public class Document {
     private  String  filePath;// Αποθηκεύει τη διαδρομή του αρχείου στον server ο employee
 
     @ManyToOne
-    @Column(name="user_id",nullable = false)
+    @JoinColumn(name = "user_id", nullable = false)
     private User user;
 
     public Long getId() {
