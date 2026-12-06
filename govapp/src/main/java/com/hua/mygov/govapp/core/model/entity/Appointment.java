@@ -15,6 +15,7 @@ public class Appointment {
     private LocalTime endTime;
 
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private Appointmentstatus status;
 
     @ManyToOne
