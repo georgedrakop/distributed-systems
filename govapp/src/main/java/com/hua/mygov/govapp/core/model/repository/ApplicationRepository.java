@@ -4,6 +4,7 @@ import com.hua.mygov.govapp.core.model.enums.Appointmentstatus;
 import com.hua.mygov.govapp.core.model.entity.Application;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
+import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,4 +25,6 @@ extends JpaRepository<Application, Long>{
 
     // παιρνουμε  το application type
     List<Application> findByApplicationtypeId(Long applicationTypeId);
+
+    List<Application> findByStatus(Applicationstatus status);
 }

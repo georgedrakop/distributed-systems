@@ -2,7 +2,7 @@ spring:
   application:
     name: govapp
     datasource:
-      url: ${DB_HOST}
+      url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=require${DB_HOST}
       username: ${DB_USERNAME}
       password: ${DB_PASSWORD}
       driver-class-name: org.postgresql.Driver

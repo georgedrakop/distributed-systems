@@ -13,4 +13,6 @@ public interface DocumentRepository extends JpaRepository<Document, Long> {
     List<Document> findByUserId(Long userId);
 
     List<Document> findByDocumentName (String documentName);
+
+    List<Document> findByApplicationId(Long applicationId);
 }

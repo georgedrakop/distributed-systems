@@ -1,5 +1,5 @@
 package com.hua.mygov.govapp.core.model.entity;
-import com.hua.mygov.govapp.core.model.enums.Appointmentstatus;
+import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
 import jakarta.persistence.*;
 
 @Entity
@@ -15,7 +15,8 @@ public class Application {
     private User user;
 
     @Enumerated(EnumType.STRING)
-    private Appointmentstatus status;
+    @Column(nullable = false)
+    private Applicationstatus status;
 
     @Column(unique = true, nullable = false)
     private String protocolnumber;
@@ -45,11 +46,10 @@ public class Application {
         this.user = user;
     }
 
-    public Appointmentstatus getStatus() {
+    public Applicationstatus getStatus() {
         return status;
     }
-
-    public void setStatus(Appointmentstatus status) {
+    public void setStatus(Applicationstatus status) {
         this.status = status;
     }
 

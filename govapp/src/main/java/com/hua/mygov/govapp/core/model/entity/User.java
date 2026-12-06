@@ -7,11 +7,14 @@ public class User {
     @Column(unique = true,nullable = false)
     private String username;
 
+    @Column(nullable = false)
     private String password;
+
     @Column(unique = true,nullable = false)
     private String email;
 
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private Role role;
 
     @Id
