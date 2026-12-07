@@ -17,6 +17,9 @@ public class Document {
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
+    @ManyToOne
+    @JoinColumn(name = "application_id", nullable = false)
+    private Application application;
 
     public Long getId() {
         return id;
@@ -60,5 +63,12 @@ public class Document {
 
     public void setUser(User user) {
         this.user = user;
+    }
+    public Application getApplication() {
+        return application;
+    }
+
+    public void setApplication(Application application) {
+        this.application = application;
     }
 }

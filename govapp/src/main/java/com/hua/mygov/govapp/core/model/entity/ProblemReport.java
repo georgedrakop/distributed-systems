@@ -16,6 +16,7 @@ public class ProblemReport {
     private  String  location;
 
     @Enumerated(EnumType.STRING)
+    @Column(nullable = false)
     private Problemstatus problemstatus;
 
     @ManyToOne
