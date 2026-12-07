@@ -2,6 +2,7 @@ package com.hua.mygov.govapp.core.model.entity;
 import jakarta.persistence.*;
 
 @Entity
+@Table(uniqueConstraints = @UniqueConstraint(name = "uq_department_name", columnNames = "name"))
 public class Department {
     @Column(nullable = false)
     private String name;
