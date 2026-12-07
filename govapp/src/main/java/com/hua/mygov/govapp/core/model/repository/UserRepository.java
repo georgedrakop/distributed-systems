@@ -14,4 +14,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByUsername(String username);
 
     boolean existsByEmail(String email);
+
+    Optional<User> findByEmailIgnoreCase(String email);
+
+    // Για σύνδεση με username ή email (UC-02)
+    Optional<User> findByUsernameOrEmail(String username, String email);
 }

@@ -3,14 +3,18 @@ package com.hua.mygov.govapp.core.model.entity;
 import com.hua.mygov.govapp.core.model.enums.Problemstatus;
 import jakarta.persistence.*;
 
+import java.time.Instant;
+
 @Entity
 public class ProblemReport {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(nullable = false)
     private String  title;
 
+    @Column(length = 2000)
     private String description;
 
     private  String  location;
@@ -30,6 +34,12 @@ public class ProblemReport {
     @ManyToOne
     @JoinColumn(name="employee_id")
     private User employee;
+
+    private String photoPath;
+
+    private String rejectReason;
+
+    private Instant createdAt;
 
     public Long getId() {
         return id;
@@ -89,5 +99,29 @@ public class ProblemReport {
 
     public void setEmployee(User employee) {
         this.employee = employee;
+    }
+
+    public String getPhotoPath() {
+        return photoPath;
+    }
+
+    public void setPhotoPath(String photoPath) {
+        this.photoPath = photoPath;
+    }
+
+    public String getRejectReason() {
+        return rejectReason;
+    }
+
+    public void setRejectReason(String rejectReason) {
+        this.rejectReason = rejectReason;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
+
+    public void setCreatedAt(Instant createdAt) {
+        this.createdAt = createdAt;
     }
 }

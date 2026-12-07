@@ -12,8 +12,15 @@ spring:
     hibernate:
       ddl-auto: create-drop #update
     open-in-view: false
+    # Το schema.sql (sequence πρωτοκόλλου + exclusion constraint ραντεβού) τρέχει ΜΕΤΑ τη δημιουργία πινάκων
+    defer-datasource-initialization: true
     properties:
       hibernate.format_sql: true
+
+  sql:
+    init:
+      mode: always
+      separator: "@@"
 
 server:
   error:
@@ -35,3 +42,12 @@ app:
     audience: "mycitygov-clients"
     secret: "${JWT_SECRET}"
     ttl-minutes: 60
+  zone: Europe/Athens
+  http:
+    # Πίνακας 11: ρητά timeouts για όλες τις εξωτερικές κλήσεις
+    connect-timeout: 2s
+    read-timeout: 5s
+  mitos:
+    cache-ttl: 24h        # επέκταση A3
+  overdue:
+    cron: "0 0 * * * *"   # UC-17, κάθε ώρα

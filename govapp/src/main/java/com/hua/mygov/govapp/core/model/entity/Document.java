@@ -3,6 +3,10 @@ package com.hua.mygov.govapp.core.model.entity;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;//  ΓΙΑ   ΚΥΚΛΟ  ΖΩΗΣ  ΕΓΓΡΑΦΟΥ
 
+/**
+ * Δικαιολογητικό. Κύκλος ζωής (Σχήμα 3): δεν διαγράφεται ποτέ· νέο έγγραφο ίδιου
+ * documentType αντικαθιστά το παλιό και «ισχύει το νεότερο» (uploadDate).
+ */
 @Entity
 public class Document {
     @Id
@@ -13,6 +17,8 @@ public class Document {
     private  String  documentType;
     private  LocalDateTime  uploadDate;
     private  String  filePath;// Αποθηκεύει τη διαδρομή του αρχείου στον server ο employee
+    private  String  contentType;
+    private  long    sizeBytes;
 
     @ManyToOne
     @JoinColumn(name = "user_id", nullable = false)
@@ -55,6 +61,22 @@ public class Document {
 
     public void setFilePath(String filePath) {
         this.filePath = filePath;
+    }
+
+    public String getContentType() {
+        return contentType;
+    }
+
+    public void setContentType(String contentType) {
+        this.contentType = contentType;
+    }
+
+    public long getSizeBytes() {
+        return sizeBytes;
+    }
+
+    public void setSizeBytes(long sizeBytes) {
+        this.sizeBytes = sizeBytes;
     }
 
     public User getUser() {
