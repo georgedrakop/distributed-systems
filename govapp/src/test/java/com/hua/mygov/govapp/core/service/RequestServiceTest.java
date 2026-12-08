@@ -106,7 +106,7 @@ class RequestServiceTest {
 
     @Test
     void submit_fakePdf_isRejected() {
-        FileUpload fake = new FileUpload("x.pdf", "application/pdf", "not a pdf".getBytes(), "Ταυτότητα");
+        FileUpload fake = new FileUpload("x.pdf", "application/pdf", file.getSize(), "not a pdf".getBytes(), "Ταυτότητα");
         assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(fake), null)))
                 .isInstanceOf(BusinessRuleException.class);
     }
@@ -293,7 +293,7 @@ class RequestServiceTest {
     }
 
     private static FileUpload pdf(String documentType) {
-        return new FileUpload("doc.pdf", "application/pdf", PDF, documentType);
+        return new FileUpload("doc.pdf", "application/pdf", file.getSize(), PDF, documentType);
     }
 
     private DocumentRequirement requirement(String name, boolean mandatory) {
