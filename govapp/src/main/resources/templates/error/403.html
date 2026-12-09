@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Δεν έχετε πρόσβαση σε αυτή τη σελίδα')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('')}"></header>
+<main id="main">
+    <h1>Δεν έχετε πρόσβαση σε αυτή τη σελίδα</h1>
+    <p th:text="${reason ?: errorMessage ?: 'Η σελίδα αφορά άλλον ρόλο ή άλλο τμήμα. Αν πιστεύετε ότι πρέπει να έχετε πρόσβαση, επικοινωνήστε με τον διαχειριστή του Δήμου.'}">Χωρίς πρόσβαση.</p>
+    <div class="actions">
+        <a class="button" th:href="@{/catalog}">Αρχική σελίδα</a>
+    </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

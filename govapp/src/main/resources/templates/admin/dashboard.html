@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Διαχείριση'})}"></head>
+<!-- AdminMvcController.dashboard → GET /admin
+     Model:
+       stats        Statistics (applicationsByStatus, byDepartment, averageDecisionHours, overdueTotal, reportsByStatus)
+       types        List<ApplicationType>   όλες, και οι ανενεργές
+       departments  List<Department>
+       typeForm     CreateTypeForm  (name, description, departmentId, mitosId, deadlineDays)
+       staffForm    CreateStaffForm (username, email, password, role, departmentId)
+     POST /admin/types              νέα υπηρεσία
+     POST /admin/types/{id}/active  (active=true|false)
+     POST /admin/departments        (name, description)
+     POST /admin/staff              νέος λογαριασμός προσωπικού
+     Κάθε ενότητα ελέγχει αν υπάρχουν τα δεδομένα της, ώστε η σελίδα να μη σπάει μετά από σφάλμα. -->
+<body>
+<header th:replace="~{fragments/layout :: header('admin')}"></header>
+
+<main id="main">
+    <div class="page-head">
+        <h1>Διαχείριση</h1>
+        <p>Στατιστικά, υπηρεσίες, τμήματα και λογαριασμοί προσωπικού του Δήμου.</p>
+    </div>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <nav class="tabs tabs--anchors" aria-label="Ενότητες διαχείρισης">
+        <a href="#overview">Επισκόπηση</a>
+        <a href="#types">Υπηρεσίες</a>
+        <a href="#departments">Τμήματα</a>
+        <a href="#staff">Λογαριασμοί</a>
+    </nav>
+
+    <!-- ===================== Επισκόπηση ===================== -->
+    <section id="overview" class="section" th:if="${stats != null}" th:with="s=${stats}">
+        <h2>Επισκόπηση</h2>
+        <dl class="figures">
+            <div class="figures__item" th:each="e : ${s.applicationsByStatus}">
+                <dt><span th:replace="~{fragments/status :: badge(${e.key})}" class="status status--PENDING">Σε εξέλιξη</span></dt>
+                <dd th:text="${e.value}">42</dd>
+            </div>
+            <div class="figures__item" th:remove="all">
+                <dt><span class="status status--APPROVED">Εγκρίθηκε</span></dt><dd>318</dd>
+            </div>
+            <div class="figures__item" th:remove="all">
+                <dt><span class="status status--REJECTED">Απορρίφθηκε</span></dt><dd>27</dd>
+            </div>
+            <div class="figures__item">
+                <dt>Εκπρόθεσμα</dt>
+                <dd class="figures__alert" th:text="${s.overdueTotal}">6</dd>
+            </div>
+            <div class="figures__item">
+                <dt>Μέσος χρόνος απόφασης</dt>
+                <dd th:text="${s.averageDecisionHours != null}
+                        ? ${#numbers.formatDecimal(s.averageDecisionHours, 1, 1)} + ' ώρες' : '-'">31,5 ώρες</dd>
+            </div>
+        </dl>
+
+        <div th:unless="${#lists.isEmpty(s.byDepartment)}"
+             th:with="maxTotal=${#aggregates.max(s.byDepartment.![pending + approved + rejected])},
+                      max=${maxTotal == 0 ? 1 : maxTotal}">
+            <h3 class="subhead">Αιτήματα ανά τμήμα</h3>
+            <p class="legend" aria-hidden="true">
+                <span class="legend__key legend__key--pending"></span>Σε εξέλιξη
+                <span class="legend__key legend__key--approved"></span>Εγκρίθηκαν
+                <span class="legend__key legend__key--rejected"></span>Απορρίφθηκαν
+            </p>
+            <div class="table-wrap">
+                <table>
+                    <caption class="visually-hidden">Αιτήματα ανά τμήμα</caption>
+                    <thead>
+                    <tr>
+                        <th scope="col">Τμήμα</th>
+                        <th scope="col" class="count">Σε εξέλιξη</th>
+                        <th scope="col" class="count">Εγκρίθηκαν</th>
+                        <th scope="col" class="count">Απορρίφθηκαν</th>
+                        <th scope="col" class="count">Εκπρόθεσμα</th>
+                        <th scope="col" class="col-bar"><span class="visually-hidden">Σύγκριση</span></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="d : ${s.byDepartment}">
+                        <th scope="row" th:text="${d.departmentName}">Δημοτολόγιο</th>
+                        <td class="count" th:text="${d.pending}">18</td>
+                        <td class="count" th:text="${d.approved}">142</td>
+                        <td class="count" th:text="${d.rejected}">9</td>
+                        <td class="count" th:classappend="${d.overdue > 0} ? 'figures__alert'" th:text="${d.overdue}">3</td>
+                        <td class="col-bar">
+                            <div class="bar" aria-hidden="true">
+                                <span class="bar__seg bar__seg--pending" th:style="|width: ${d.pending * 100.0 / max}%|" style="width: 10%"></span>
+                                <span class="bar__seg bar__seg--approved" th:style="|width: ${d.approved * 100.0 / max}%|" style="width: 84%"></span>
+                                <span class="bar__seg bar__seg--rejected" th:style="|width: ${d.rejected * 100.0 / max}%|" style="width: 5%"></span>
+                            </div>
+                        </td>
+                    </tr>
+                    <tr th:remove="all">
+                        <th scope="row">Πολεοδομία</th><td class="count">17</td><td class="count">96</td><td class="count">12</td><td class="count figures__alert">3</td>
+                        <td class="col-bar"><div class="bar"><span class="bar__seg bar__seg--pending" style="width:10%"></span><span class="bar__seg bar__seg--approved" style="width:57%"></span><span class="bar__seg bar__seg--rejected" style="width:7%"></span></div></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <h3 class="subhead">Αναφορές προβλημάτων</h3>
+        <dl class="figures">
+            <div class="figures__item" th:each="e : ${s.reportsByStatus}">
+                <dt><span th:replace="~{fragments/status :: badge(${e.key})}" class="status status--SUBMITTED">Υποβλήθηκε</span></dt>
+                <dd th:text="${e.value}">23</dd>
+            </div>
+            <div class="figures__item" th:remove="all">
+                <dt><span class="status status--RESOLVED">Επιλύθηκε</span></dt><dd>154</dd>
+            </div>
+            <div class="figures__item" th:remove="all">
+                <dt><span class="status status--REJECTED">Απορρίφθηκε</span></dt><dd>11</dd>
+            </div>
+        </dl>
+    </section>
+
+    <!-- ===================== Υπηρεσίες ===================== -->
+    <section id="types" class="section">
+        <h2>Υπηρεσίες</h2>
+        <p class="section__lead">Οι τύποι αιτημάτων που βλέπουν οι πολίτες. Μόνο οι ενεργές εμφανίζονται στον κατάλογο.</p>
+        <div class="case">
+            <div>
+                <div class="table-wrap" th:if="${types != null and not #lists.isEmpty(types)}">
+                    <table>
+                        <caption class="visually-hidden">Υπηρεσίες</caption>
+                        <thead>
+                        <tr>
+                            <th scope="col">Υπηρεσία</th>
+                            <th scope="col">Τμήμα</th>
+                            <th scope="col">MITOS</th>
+                            <th scope="col" class="count">Προθεσμία</th>
+                            <th scope="col"><span class="visually-hidden">Ενέργειες</span></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="t : ${types}" th:classappend="${!t.active} ? 'is-muted'">
+                            <td>
+                                <a th:href="@{/catalog/{id}(id=${t.id})}" th:text="${t.name}" href="#">Βεβαίωση μόνιμης κατοικίας</a>
+                                <span class="when" th:unless="${t.active}">Ανενεργή</span>
+                            </td>
+                            <td th:text="${t.department != null ? t.department.name : 'Χωρίς τμήμα'}">Δημοτολόγιο</td>
+                            <td class="num" th:text="${t.mitosId ?: '-'}">451238</td>
+                            <td class="count" th:text="${t.deadlineDays} + ' ημ.'">5 ημ.</td>
+                            <td class="row-actions">
+                                <form method="post" th:action="@{/admin/types/{id}/active(id=${t.id})}">
+                                    <input type="hidden" name="active" th:value="${!t.active}" value="false">
+                                    <button type="submit" class="button button--quiet button--small"
+                                            th:text="${t.active} ? 'Απενεργοποίηση' : 'Ενεργοποίηση'">Απενεργοποίηση</button>
+                                </form>
+                            </td>
+                        </tr>
+                        <tr th:remove="all" class="is-muted">
+                            <td><a href="#">Άδεια λαϊκής αγοράς</a><span class="when">Ανενεργή</span></td><td>Αδειοδοτήσεις</td><td class="num">-</td>
+                            <td class="count">30 ημ.</td>
+                            <td class="row-actions"><button class="button button--quiet button--small">Ενεργοποίηση</button></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p th:if="${types == null or #lists.isEmpty(types)}">Δεν υπάρχουν υπηρεσίες. Δημιουργήστε την πρώτη από τη φόρμα.</p>
+            </div>
+
+            <div class="panel">
+                <h3>Νέα υπηρεσία</h3>
+                <form th:action="@{/admin/types}" th:object="${typeForm}" method="post" novalidate>
+                    <div class="field" th:classappend="${#fields.hasErrors('name')} ? 'field--invalid'">
+                        <label for="type-name">Όνομα</label>
+                        <span class="hint">Όπως θα το δει ο πολίτης.</span>
+                        <span class="error" th:if="${#fields.hasErrors('name')}" th:errors="*{name}">Σφάλμα</span>
+                        <input type="text" id="type-name" name="name" maxlength="200" th:value="${typeForm.name}">
+                    </div>
+                    <div class="field">
+                        <label for="type-description">Περιγραφή <span class="optional">(προαιρετική)</span></label>
+                        <textarea id="type-description" name="description" class="textarea--short"
+                                  th:text="${typeForm.description}"></textarea>
+                    </div>
+                    <div class="field" th:classappend="${#fields.hasErrors('departmentId')} ? 'field--invalid'">
+                        <label for="type-department">Αρμόδιο τμήμα</label>
+                        <span class="error" th:if="${#fields.hasErrors('departmentId')}" th:errors="*{departmentId}">Σφάλμα</span>
+                        <select id="type-department" name="departmentId">
+                            <option value="">Επιλέξτε τμήμα</option>
+                            <option th:each="d : ${departments}" th:value="${d.id}" th:text="${d.name}"
+                                    th:selected="${d.id == typeForm.departmentId}">Δημοτολόγιο</option>
+                        </select>
+                    </div>
+                    <div class="field-row field-row--tight">
+                        <div class="field">
+                            <label for="type-mitos">Κωδικός MITOS</label>
+                            <input type="text" id="type-mitos" name="mitosId" inputmode="numeric" th:value="${typeForm.mitosId}">
+                        </div>
+                        <div class="field" th:classappend="${#fields.hasErrors('deadlineDays')} ? 'field--invalid'">
+                            <label for="type-deadline">Προθεσμία (ημέρες)</label>
+                            <span class="error" th:if="${#fields.hasErrors('deadlineDays')}" th:errors="*{deadlineDays}">Σφάλμα</span>
+                            <input type="number" id="type-deadline" name="deadlineDays" min="1" max="365"
+                                   th:value="${typeForm.deadlineDays}" value="30">
+                        </div>
+                    </div>
+                    <span class="hint">Ο κωδικός MITOS είναι προαιρετικός και ελέγχεται κατά την αποθήκευση.</span>
+                    <div class="actions">
+                        <button type="submit" class="button">Δημιουργία υπηρεσίας</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================== Τμήματα ===================== -->
+    <section id="departments" class="section">
+        <h2>Τμήματα</h2>
+        <p class="section__lead">Κάθε υπηρεσία, ραντεβού και αναφορά ανήκει σε ένα τμήμα.</p>
+        <div class="case">
+            <div>
+                <div class="table-wrap" th:if="${departments != null and not #lists.isEmpty(departments)}">
+                    <table>
+                        <caption class="visually-hidden">Τμήματα</caption>
+                        <thead>
+                        <tr>
+                            <th scope="col">Τμήμα</th>
+                            <th scope="col">Αρμοδιότητες</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="d : ${departments}">
+                            <th scope="row" th:text="${d.name}">Δημοτολόγιο</th>
+                            <td th:text="${d.description}">Πιστοποιητικά, βεβαιώσεις κατοικίας, μεταδημοτεύσεις.</td>
+                        </tr>
+                        <tr th:remove="all"><th scope="row">Πολεοδομία</th><td>Άδειες δόμησης, χρήσεις γης, κοινόχρηστοι χώροι.</td></tr>
+                        <tr th:remove="all"><th scope="row">Καθαριότητα</th><td>Αποκομιδή, ογκώδη αντικείμενα, κάδοι.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p th:if="${departments == null or #lists.isEmpty(departments)}">Δεν υπάρχουν τμήματα. Δημιουργήστε το πρώτο από τη φόρμα.</p>
+            </div>
+
+            <div class="panel">
+                <h3>Νέο τμήμα</h3>
+                <form th:action="@{/admin/departments}" method="post">
+                    <div class="field">
+                        <label for="dep-name">Όνομα</label>
+                        <input type="text" id="dep-name" name="name" required maxlength="120">
+                    </div>
+                    <div class="field">
+                        <label for="dep-description">Αρμοδιότητες <span class="optional">(προαιρετικό)</span></label>
+                        <textarea id="dep-description" name="description" maxlength="500" class="textarea--short"></textarea>
+                    </div>
+                    <button type="submit" class="button">Δημιουργία τμήματος</button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================== Λογαριασμοί προσωπικού ===================== -->
+    <section id="staff" class="section">
+        <h2>Λογαριασμοί προσωπικού</h2>
+        <p class="section__lead">Οι πολίτες κάνουν εγγραφή μόνοι τους. Τους λογαριασμούς των υπαλλήλων και των διαχειριστών τους δημιουργείτε εδώ.</p>
+
+        <form class="form" th:action="@{/admin/staff}" th:object="${staffForm}" method="post" novalidate>
+            <fieldset class="field">
+                <legend>Ρόλος</legend>
+                <label class="radio"><input type="radio" name="role" value="EMPLOYEE"
+                       th:checked="${staffForm.role == null or staffForm.role.name() == 'EMPLOYEE'}" checked> Υπάλληλος τμήματος</label>
+                <label class="radio"><input type="radio" name="role" value="ADMIN"
+                       th:checked="${staffForm.role != null and staffForm.role.name() == 'ADMIN'}"> Διαχειριστής</label>
+            </fieldset>
+
+            <div class="field" th:classappend="${#fields.hasErrors('departmentId')} ? 'field--invalid'">
+                <label for="staff-department">Τμήμα</label>
+                <span class="hint">Υποχρεωτικό για υπαλλήλους: βλέπουν μόνο τα αιτήματα του τμήματός τους.</span>
+                <span class="error" th:if="${#fields.hasErrors('departmentId')}" th:errors="*{departmentId}">Σφάλμα</span>
+                <select id="staff-department" name="departmentId">
+                    <option value="">Κανένα</option>
+                    <option th:each="d : ${departments}" th:value="${d.id}" th:text="${d.name}"
+                            th:selected="${d.id == staffForm.departmentId}">Δημοτολόγιο</option>
+                </select>
+            </div>
+
+            <div class="field-row">
+                <div class="field" th:classappend="${#fields.hasErrors('username')} ? 'field--invalid'">
+                    <label for="staff-username">Όνομα χρήστη</label>
+                    <span class="error" th:if="${#fields.hasErrors('username')}" th:errors="*{username}">Σφάλμα</span>
+                    <input type="text" id="staff-username" name="username" autocomplete="off" th:value="${staffForm.username}">
+                </div>
+                <div class="field" th:classappend="${#fields.hasErrors('email')} ? 'field--invalid'">
+                    <label for="staff-email">Email</label>
+                    <span class="error" th:if="${#fields.hasErrors('email')}" th:errors="*{email}">Σφάλμα</span>
+                    <input type="email" id="staff-email" name="email" autocomplete="off" th:value="${staffForm.email}">
+                </div>
+            </div>
+
+            <div class="field" th:classappend="${#fields.hasErrors('password')} ? 'field--invalid'">
+                <label for="staff-password">Αρχικός κωδικός</label>
+                <span class="hint">Τουλάχιστον 8 χαρακτήρες. Δώστε τον στον υπάλληλο με ασφαλή τρόπο.</span>
+                <span class="error" th:if="${#fields.hasErrors('password')}" th:errors="*{password}">Σφάλμα</span>
+                <input type="password" id="staff-password" name="password" autocomplete="new-password">
+            </div>
+
+            <div class="actions">
+                <button type="submit" class="button">Δημιουργία λογαριασμού</button>
+            </div>
+        </form>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

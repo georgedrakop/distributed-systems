@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Ετικέτα κατάστασης για αιτήματα, ραντεβού και αναφορές.
+     Το κείμενο, όχι μόνο το χρώμα, λέει την κατάσταση. -->
+<span th:fragment="badge(status)" class="status" th:classappend="'status--' + ${status}"
+      th:switch="${status?.name()}">
+    <th:block th:case="'PENDING'">Σε εξέλιξη</th:block>
+    <th:block th:case="'APPROVED'">Εγκρίθηκε</th:block>
+    <th:block th:case="'REJECTED'">Απορρίφθηκε</th:block>
+    <th:block th:case="'SCHEDULED'">Προγραμματισμένο</th:block>
+    <th:block th:case="'COMPLETED'">Ολοκληρώθηκε</th:block>
+    <th:block th:case="'CANCELLED'">Ακυρώθηκε</th:block>
+    <th:block th:case="'NO_SHOW'">Δεν προσήλθε</th:block>
+    <th:block th:case="'SUBMITTED'">Υποβλήθηκε</th:block>
+    <th:block th:case="'RESOLVED'">Επιλύθηκε</th:block>
+    <th:block th:case="*" th:text="${status}">-</th:block>
+</span>
+
+<!-- Η σφραγίδα πρωτοκόλλου -->
+<div th:fragment="stamp(application, zone, press)" class="stamp" th:classappend="${press} ? 'stamp--press'">
+    <span class="stamp__label">Αριθμός πρωτοκόλλου</span>
+    <span class="stamp__number" th:text="${application.protocolnumber}">MCG-2026-000147</span>
+    <span class="stamp__date"
+          th:text="${#temporals.format(application.submittedAt.atZone(zone), 'dd/MM/yyyy HH:mm')}">07/12/2026 10:42</span>
+</div>
+</body>
+</html>

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: view.application.protocolnumber})}"></head>
+<!-- RequestMvcController.viewMyRequest → GET /requests/{applicationId}
+     Model:
+       view          CitizenApplicationView (application, currentDocuments, publicComments, history)
+       requirements  List<DocumentRequirement> | null   για την προσθήκη δικαιολογητικού   [προσθήκη, βλ. ΟΔΗΓΙΕΣ]
+     POST /requests/{id}/documents (file, documentType)
+     Η σφραγίδα «πατιέται» όταν υπάρχει successMessage (αμέσως μετά την υποβολή). -->
+<body>
+<header th:replace="~{fragments/layout :: header('requests')}"></header>
+
+<main id="main" th:with="a=${view.application}">
+    <a class="back" th:href="@{/requests}">Τα αιτήματά μου</a>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <div class="page-head">
+        <h1 th:text="${a.applicationtype.name}">Βεβαίωση μόνιμης κατοικίας</h1>
+        <span th:replace="~{fragments/status :: badge(${a.status})}" class="status status--PENDING">Σε εξέλιξη</span>
+    </div>
+
+    <div class="case">
+        <div>
+
+            <section class="section" th:if="${a.decisionReason}">
+                <h2>Απόφαση του Δήμου</h2>
+                <p th:text="${a.decisionReason}">Αιτιολογία.</p>
+            </section>
+
+            <section class="section">
+                <h2>Περιγραφή</h2>
+                <p th:text="${a.description ?: 'Χωρίς περιγραφή.'}">Περιγραφή.</p>
+            </section>
+
+            <section class="section">
+                <h2>Δικαιολογητικά</h2>
+                <ul class="docs" th:unless="${#lists.isEmpty(view.currentDocuments)}">
+                    <li th:each="d : ${view.currentDocuments}">
+                        <span>
+                            <a th:href="@{/requests/documents/{id}/download(id=${d.id})}" th:text="${d.documentName}">tautotita.pdf</a>
+                            <span class="doc-type" th:text="${d.documentType}">Αντίγραφο ταυτότητας</span>
+                        </span>
+                        <span class="num" th:text="${#temporals.format(d.uploadDate, 'dd/MM/yyyy')}">07/12/2026</span>
+                    </li>
+                </ul>
+                <p th:if="${#lists.isEmpty(view.currentDocuments)}">Δεν έχετε ανεβάσει δικαιολογητικά.</p>
+
+                <form th:if="${a.status.name() == 'PENDING'}"
+                      class="form panel" th:action="@{/requests/{id}/documents(id=${a.id})}"
+                      method="post" enctype="multipart/form-data">
+                    <h3>Προσθήκη ή αντικατάσταση δικαιολογητικού</h3>
+                    <p class="hint">Αν ανεβάσετε ξανά το ίδιο δικαιολογητικό, ισχύει το νεότερο.</p>
+                    <div class="field">
+                        <label for="documentType">Δικαιολογητικό</label>
+                        <select id="documentType" name="documentType" th:if="${requirements != null}">
+                            <option th:each="r : ${requirements}" th:value="${r.name}" th:text="${r.name}">Αντίγραφο ταυτότητας</option>
+                        </select>
+                        <th:block th:if="${requirements == null}">
+                            <span class="hint">Γράψτε το όνομα όπως εμφανίζεται στη σελίδα της υπηρεσίας.</span>
+                            <input type="text" id="documentType" name="documentType" required maxlength="120">
+                        </th:block>
+                    </div>
+                    <div class="field">
+                        <label for="file">Αρχείο</label>
+                        <span class="hint">PDF, JPEG ή PNG, έως 5 MB.</span>
+                        <input type="file" id="file" name="file" required
+                               accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+                    </div>
+                    <button type="submit" class="button">Ανέβασμα</button>
+                </form>
+            </section>
+
+            <section class="section">
+                <h2>Μηνύματα από τον Δήμο</h2>
+                <ul class="comments" th:unless="${#lists.isEmpty(view.publicComments)}">
+                    <li th:each="c : ${view.publicComments}">
+                        <div class="by" th:text="${#temporals.format(c.createdAt.atZone(zone), 'dd/MM/yyyy HH:mm')}">07/12/2026</div>
+                        <div th:text="${c.comment}">Σχόλιο.</div>
+                    </li>
+                </ul>
+                <p th:if="${#lists.isEmpty(view.publicComments)}">Δεν υπάρχουν μηνύματα.</p>
+            </section>
+        </div>
+
+        <aside class="case__aside">
+            <div th:replace="~{fragments/status :: stamp(${a}, ${zone}, ${successMessage != null})}" class="stamp"><span class="stamp__label">Αριθμός πρωτοκόλλου</span><span class="stamp__number">MCG-2026-000147</span><span class="stamp__date">07/12/2026 10:42</span></div>
+            <div class="panel">
+                <h2>Πορεία</h2>
+                <ol class="history">
+                    <li th:each="h : ${view.history}">
+                        <span th:replace="~{fragments/status :: badge(${h.toStatus})}" class="status status--PENDING">Σε εξέλιξη</span>
+                        <span class="when" th:text="${#temporals.format(h.changedAt.atZone(zone), 'dd/MM/yyyy HH:mm')}">07/12/2026</span>
+                    </li>
+                    <li th:if="${a.overdue and a.status.name() == 'PENDING'}">
+                        <span class="flag-overdue">Ξεπέρασε την προθεσμία</span>
+                    </li>
+                </ol>
+            </div>
+        </aside>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

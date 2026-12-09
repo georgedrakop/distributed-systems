@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: report.title})}"></head>
+<!-- ReportMvcController.viewMyReport → GET /reports/{reportId}
+     Model: report (ProblemReport). Φωτογραφία: GET /reports/{id}/photo -->
+<body>
+<header th:replace="~{fragments/layout :: header('reports')}"></header>
+
+<main id="main" th:with="r=${report}">
+    <a class="back" th:href="@{/reports}" href="#">Αναφορές προβλημάτων</a>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <div class="page-head">
+        <h1 th:text="${r.title}">Σβηστός φανοστάτης</h1>
+        <span th:replace="~{fragments/status :: badge(${r.problemstatus})}" class="status status--SUBMITTED">Υποβλήθηκε</span>
+    </div>
+
+    <div class="case">
+        <div>
+            <div class="notice notice--error" th:if="${r.rejectReason}">
+                <p><strong>Η αναφορά απορρίφθηκε.</strong> <span th:text="${r.rejectReason}">Αιτιολογία.</span></p>
+            </div>
+
+            <section class="section">
+                <h2>Λεπτομέρειες</h2>
+                <dl class="facts">
+                    <dt>Τοποθεσία</dt>
+                    <dd th:text="${r.location}">Ελ. Βενιζέλου 70, μπροστά στο περίπτερο</dd>
+                    <dt>Τμήμα</dt>
+                    <dd th:text="${r.department.name}">Ηλεκτροφωτισμός</dd>
+                    <dt>Υποβλήθηκε</dt>
+                    <dd th:text="${#temporals.format(r.createdAt.atZone(zone), 'dd/MM/yyyy HH:mm')}">05/12/2026 19:20</dd>
+                </dl>
+                <p th:text="${r.description}">Ο φανοστάτης δεν ανάβει εδώ και τρεις νύχτες. Το σημείο είναι πολύ σκοτεινό και περνούν παιδιά από το σχολείο.</p>
+            </section>
+
+            <section class="section" th:if="${r.photoPath}">
+                <h2>Φωτογραφία</h2>
+                <img class="photo" th:src="@{/reports/{id}/photo(id=${r.id})}"
+                     alt="Η φωτογραφία που ανεβάσατε με την αναφορά" src="" width="640" height="420">
+            </section>
+        </div>
+
+        <aside class="case__aside">
+            <div class="panel">
+                <h2>Πορεία</h2>
+                <!-- Η αναφορά δεν κρατά ιστορικό· τα βήματα βγαίνουν από την κατάσταση και την ανάθεση -->
+                <ol class="track">
+                    <li class="track__step is-done">Υποβλήθηκε</li>
+                    <li class="track__step"
+                        th:classappend="${r.employee != null or r.problemstatus.name() != 'SUBMITTED'} ? 'is-done'">Το ανέλαβε υπάλληλος</li>
+                    <li class="track__step"
+                        th:classappend="${r.problemstatus.name() != 'SUBMITTED'} ? 'is-done'"
+                        th:text="${r.problemstatus.name() == 'REJECTED'} ? 'Απορρίφθηκε' : 'Επιλύθηκε'">Επιλύθηκε</li>
+                </ol>
+            </div>
+        </aside>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

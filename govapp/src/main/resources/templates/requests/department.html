@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Αιτήματα τμήματος'})}"></head>
+<!-- RequestMvcController.departmentRequests → GET /requests/department
+       ?applicationTypeId=&status=&fromDate=&toDate=&overdue=true&onlyAssignedToMe=true
+     Model:
+       applications  List<Application>
+       types         List<ApplicationType> | null   για το φίλτρο υπηρεσίας   [προσθήκη, βλ. ΟΔΗΓΙΕΣ]
+     Οι τιμές των φίλτρων διαβάζονται από τις παραμέτρους του URL (param.*). -->
+<body>
+<header th:replace="~{fragments/layout :: header('staff-requests')}"></header>
+
+<main id="main">
+    <div class="page-head">
+        <h1>Αιτήματα τμήματος</h1>
+        <p>Τα αιτήματα που αφορούν το τμήμα σας. Τα παλαιότερα εμφανίζονται πρώτα.</p>
+    </div>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <form class="filters" th:action="@{/requests/department}" method="get" role="search"
+          aria-label="Φίλτρα αιτημάτων">
+        <div class="field" th:if="${types != null}">
+            <label for="applicationTypeId">Υπηρεσία</label>
+            <select id="applicationTypeId" name="applicationTypeId">
+                <option value="">Όλες</option>
+                <option th:each="t : ${types}" th:value="${t.id}" th:text="${t.name}"
+                        th:selected="${param.applicationTypeId != null and #strings.equals(t.id, param.applicationTypeId)}">Βεβαίωση μόνιμης κατοικίας</option>
+            </select>
+        </div>
+        <div class="field">
+            <label for="status">Κατάσταση</label>
+            <select id="status" name="status">
+                <option value="">Όλες</option>
+                <option value="PENDING" th:selected="${#strings.equals(param.status, 'PENDING')}">Σε εξέλιξη</option>
+                <option value="APPROVED" th:selected="${#strings.equals(param.status, 'APPROVED')}">Εγκρίθηκε</option>
+                <option value="REJECTED" th:selected="${#strings.equals(param.status, 'REJECTED')}">Απορρίφθηκε</option>
+            </select>
+        </div>
+        <div class="field field--date">
+            <label for="fromDate">Από</label>
+            <input type="date" id="fromDate" name="fromDate" th:value="${param.fromDate}">
+        </div>
+        <div class="field field--date">
+            <label for="toDate">Έως</label>
+            <input type="date" id="toDate" name="toDate" th:value="${param.toDate}">
+        </div>
+        <label class="check"><input type="checkbox" name="overdue" value="true"
+                                    th:checked="${#strings.equals(param.overdue, 'true')}"> Εκπρόθεσμα</label>
+        <label class="check"><input type="checkbox" name="onlyAssignedToMe" value="true"
+                                    th:checked="${#strings.equals(param.onlyAssignedToMe, 'true')}"> Ανατεθειμένα σε μένα</label>
+        <button type="submit" class="button">Εφαρμογή φίλτρων</button>
+        <a class="button button--quiet" th:href="@{/requests/department}">Καθαρισμός</a>
+    </form>
+
+    <div class="table-wrap" th:unless="${#lists.isEmpty(applications)}">
+        <table>
+            <caption class="visually-hidden">Αιτήματα τμήματος</caption>
+            <thead>
+            <tr>
+                <th scope="col">Αρ. πρωτοκόλλου</th>
+                <th scope="col">Υπηρεσία</th>
+                <th scope="col">Πολίτης</th>
+                <th scope="col">Υποβλήθηκε</th>
+                <th scope="col">Ανάθεση</th>
+                <th scope="col">Κατάσταση</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="a : ${applications}">
+                <td><a class="protocol" th:href="@{/requests/department/{id}(id=${a.id})}"
+                       th:text="${a.protocolnumber}">MCG-2026-000123</a></td>
+                <td th:text="${a.applicationtype.name}">Υπηρεσία</td>
+                <td th:text="${a.user.username}">maria</td>
+                <td class="num" th:text="${#temporals.format(a.submittedAt.atZone(zone), 'dd/MM/yyyy')}">07/12/2026</td>
+                <td th:text="${a.assignedEmployee != null ? a.assignedEmployee.username : 'Κανείς'}">Κανείς</td>
+                <td>
+                    <span th:replace="~{fragments/status :: badge(${a.status})}" class="status status--PENDING">Σε εξέλιξη</span>
+                    <span class="flag-overdue" th:if="${a.overdue and a.status.name() == 'PENDING'}"><br>Εκπρόθεσμο</span>
+                </td>
+            </tr>
+            <tr th:remove="all">
+                <td><a class="protocol" href="#">MCG-2026-000140</a></td>
+                <td>Βεβαίωση μόνιμης κατοικίας</td>
+                <td>eleni.p</td>
+                <td class="num">03/12/2026</td>
+                <td>nikos</td>
+                <td><span class="status status--PENDING">Σε εξέλιξη</span></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="empty" th:if="${#lists.isEmpty(applications)}">
+        <p>Κανένα αίτημα δεν ταιριάζει με τα φίλτρα.</p>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

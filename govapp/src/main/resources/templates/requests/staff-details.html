@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: view.application.protocolnumber})}"></head>
+<!-- RequestMvcController.viewForStaff → GET /requests/department/{applicationId}
+     Model: view (StaffApplicationView: application, currentDocuments, comments, history)
+     POST /requests/department/{id}/assign    (assigneeId κενό = στον εαυτό μου)
+     POST /requests/department/{id}/comments  (text, visibility)
+     POST /requests/department/{id}/decide    (decision = APPROVE | REJECT, reason) -->
+<body>
+<header th:replace="~{fragments/layout :: header('staff-requests')}"></header>
+
+<main id="main" th:with="a=${view.application}, pending=${view.application.status.name() == 'PENDING'}">
+    <a class="back" th:href="@{/requests/department}">Αιτήματα τμήματος</a>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <div class="page-head">
+        <h1 th:text="${a.applicationtype.name}">Υπηρεσία</h1>
+        <span th:replace="~{fragments/status :: badge(${a.status})}" class="status status--PENDING">Σε εξέλιξη</span>
+        <span class="flag-overdue" th:if="${a.overdue and pending}">Εκπρόθεσμο</span>
+    </div>
+
+    <div class="case">
+        <div>
+
+            <section class="section">
+                <h2>Στοιχεία</h2>
+                <dl class="facts">
+                    <dt>Πολίτης</dt>
+                    <dd th:text="${a.user.username} + ' (' + ${a.user.email} + ')'">maria (maria@example.com)</dd>
+                    <dt>Ανάθεση</dt>
+                    <dd th:text="${a.assignedEmployee != null ? a.assignedEmployee.username : 'Δεν έχει ανατεθεί'}">-</dd>
+                    <dt th:if="${a.decidedAt}">Απόφαση</dt>
+                    <dd th:if="${a.decidedAt}" th:text="${#temporals.format(a.decidedAt.atZone(zone), 'dd/MM/yyyy HH:mm')}">-</dd>
+                    <dt th:if="${a.decisionReason}">Αιτιολογία</dt>
+                    <dd th:if="${a.decisionReason}" th:text="${a.decisionReason}">-</dd>
+                </dl>
+                <p th:text="${a.description ?: 'Χωρίς περιγραφή.'}">Περιγραφή.</p>
+            </section>
+
+            <section class="section">
+                <h2>Δικαιολογητικά</h2>
+                <ul class="docs" th:unless="${#lists.isEmpty(view.currentDocuments)}">
+                    <li th:each="d : ${view.currentDocuments}">
+                        <span>
+                            <a th:href="@{/requests/documents/{id}/download(id=${d.id})}" th:text="${d.documentName}">file.pdf</a>
+                            <span class="doc-type" th:text="${d.documentType}">Τύπος</span>
+                        </span>
+                        <span class="num" th:text="${#temporals.format(d.uploadDate, 'dd/MM/yyyy')}">07/12/2026</span>
+                    </li>
+                </ul>
+                <p th:if="${#lists.isEmpty(view.currentDocuments)}">Ο πολίτης δεν έχει ανεβάσει δικαιολογητικά.</p>
+            </section>
+
+            <section class="section">
+                <h2>Σχόλια</h2>
+                <ul class="comments" th:unless="${#lists.isEmpty(view.comments)}">
+                    <li th:each="c : ${view.comments}" th:classappend="${c.visibility.name() == 'INTERNAL'} ? 'internal'">
+                        <div class="by">
+                            <span th:text="${c.employee != null ? c.employee.username : '-'}">nikos</span>,
+                            <span th:text="${#temporals.format(c.createdAt.atZone(zone), 'dd/MM/yyyy HH:mm')}">07/12/2026</span>,
+                            <span th:text="${c.visibility.name() == 'INTERNAL'} ? 'εσωτερικό, δεν το βλέπει ο πολίτης' : 'το βλέπει ο πολίτης'">ορατό</span>
+                        </div>
+                        <div th:text="${c.comment}">Σχόλιο.</div>
+                    </li>
+                </ul>
+                <p th:if="${#lists.isEmpty(view.comments)}">Δεν υπάρχουν σχόλια.</p>
+
+                <form class="form" th:action="@{/requests/department/{id}/comments(id=${a.id})}" method="post">
+                    <div class="field">
+                        <label for="text">Νέο σχόλιο</label>
+                        <textarea id="text" name="text" required maxlength="2000"></textarea>
+                    </div>
+                    <fieldset class="field">
+                        <legend>Ποιος το βλέπει</legend>
+                        <label class="radio"><input type="radio" name="visibility" value="INTERNAL" checked> Μόνο οι υπάλληλοι</label>
+                        <label class="radio"><input type="radio" name="visibility" value="PUBLIC"> Και ο πολίτης</label>
+                    </fieldset>
+                    <button type="submit" class="button button--quiet">Προσθήκη σχολίου</button>
+                </form>
+            </section>
+        </div>
+
+        <aside class="case__aside">
+            <div th:replace="~{fragments/status :: stamp(${a}, ${zone}, false)}" class="stamp"><span class="stamp__label">Αριθμός πρωτοκόλλου</span><span class="stamp__number">MCG-2026-000147</span><span class="stamp__date">07/12/2026 10:42</span></div>
+
+            <div class="panel" th:if="${pending and a.assignedEmployee == null}">
+                <h2>Ανάθεση</h2>
+                <p>Αναλάβετε το αίτημα για να φαίνεται στους συναδέλφους ότι το χειρίζεστε.</p>
+                <form th:action="@{/requests/department/{id}/assign(id=${a.id})}" method="post">
+                    <button type="submit" class="button button--quiet">Ανάθεση σε μένα</button>
+                </form>
+            </div>
+
+            <div class="panel" th:if="${pending}">
+                <h2>Απόφαση</h2>
+                <form th:action="@{/requests/department/{id}/decide(id=${a.id})}" method="post">
+                    <fieldset class="field">
+                        <legend class="visually-hidden">Απόφαση</legend>
+                        <label class="radio"><input type="radio" name="decision" value="APPROVE" required> Έγκριση</label>
+                        <label class="radio"><input type="radio" name="decision" value="REJECT"> Απόρριψη</label>
+                    </fieldset>
+                    <div class="field">
+                        <label for="reason">Αιτιολογία</label>
+                        <span class="hint">Υποχρεωτική στην απόρριψη. Τη βλέπει ο πολίτης.</span>
+                        <textarea id="reason" name="reason" maxlength="2000"></textarea>
+                    </div>
+                    <button type="submit" class="button">Καταχώριση απόφασης</button>
+                </form>
+            </div>
+
+            <div class="panel">
+                <h2>Πορεία</h2>
+                <ol class="history">
+                    <li th:each="h : ${view.history}">
+                        <span th:replace="~{fragments/status :: badge(${h.toStatus})}" class="status status--PENDING">Σε εξέλιξη</span>
+                        <span class="when">
+                            <span th:text="${#temporals.format(h.changedAt.atZone(zone), 'dd/MM/yyyy HH:mm')}">07/12/2026</span>
+                            <span th:if="${h.changedBy != null}" th:text="', ' + ${h.changedBy.username}">, nikos</span>
+                        </span>
+                        <span class="when" th:if="${h.reason}" th:text="${h.reason}">Αιτιολογία</span>
+                    </li>
+                </ol>
+            </div>
+        </aside>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>
