@@ -54,5 +54,8 @@ public final class CurrentUserProvider {
     }
 
     public long requiredAdminId() {
+        final var currentUser = this.requireCurrentUser();
+        if (currentUser.role() != Role.ADMIN) throw new SecurityException("Admin role required");
+        return currentUser.id();
     }
 }
