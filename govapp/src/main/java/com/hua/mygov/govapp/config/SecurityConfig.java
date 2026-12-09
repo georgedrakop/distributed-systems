@@ -66,10 +66,12 @@ public class SecurityConfig {
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers("/css/**", "/js/**", "/images/**").permitAll()
-                        .requestMatchers("/", "/login", "/register", "/verify", "/services/**").permitAll()
+                        .requestMatchers("/", "/login", "/register", "/verify", "/verify/**", "/error").permitAll()
+                        .requestMatchers("/catalog", "/catalog/**").permitAll()
+                        // Ρόλοι ανά URL (πρώτο επίπεδο). Στους MVC controllers υπάρχει και @PreAuthorize ανά μέθοδο.
                         .requestMatchers("/admin/**").hasRole("ADMIN")
-                        .requestMatchers("/employee/**").hasRole("EMPLOYEE")
-                        .requestMatchers("/citizen/**").hasRole("CITIZEN")
+                        .requestMatchers("/requests/department/**", "/appointments/department/**",
+                                "/reports/department/**").hasRole("EMPLOYEE")
                         .anyRequest().authenticated()
                 )
                 .formLogin(form -> form
