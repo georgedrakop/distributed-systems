@@ -48,6 +48,9 @@ public final class ServiceResults {
                                        List<Document> currentDocuments, List<Comment> comments,
                                        List<StatusHistory> history) {
     }
+    /** Αποτέλεσμα εισαγωγής δικαιολογητικών από το MITOS (UC-13). */
+    public record MitosImportResult(int added, int skipped, String procedureTitle) {
+    }
 
     /** Αρχείο για λήψη (έλεγχος πρόσβασης έχει ήδη γίνει). */
     public record DocumentFile(Document document, Path path) {

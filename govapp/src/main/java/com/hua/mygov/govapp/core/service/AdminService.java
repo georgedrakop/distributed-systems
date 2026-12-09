@@ -14,6 +14,8 @@ import com.hua.mygov.govapp.core.service.model.ServiceCommands.RequirementComman
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ScheduleEntryCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.StaffAccountCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.DepartmentStats;
+import com.hua.mygov.govapp.core.service.model.ServiceResults.MitosImportResult;
+import com.hua.mygov.govapp.integration.dto.ProcedureDTO;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.Statistics;
 import org.apache.commons.validator.routines.EmailValidator;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -34,6 +36,8 @@ public class AdminService {
 
     static final int MIN_SLOT_MINUTES = 5;
     static final int MAX_SLOT_MINUTES = 240;
+    /** Μέγιστο μήκος ονόματος δικαιολογητικού (όσο και το πεδίο της φόρμας). */
+    static final int MAX_REQUIREMENT_NAME = 120;
 
     private final ApplicationTypeRepository typeRepository;
     private final DocumentRequirementRepository requirementRepository;
@@ -132,7 +136,8 @@ public class AdminService {
         if (cmd.departmentId() != null) {
             type.setDepartment(department(cmd.departmentId()));
         }
-        if (cmd.mitosId() != null) {
+        if (cmd.mitosId() != null && !Objects.equals(trimToNull(cmd.mitosId()), type.getMitosId())) {
+            // GET στο MITOS μόνο όταν αλλάζει ο κωδικός· κενό = αφαίρεση
             type.setMitosId(checkedMitosId(cmd.mitosId()));
         }
         if (cmd.deadlineDays() != null) {
@@ -165,7 +170,94 @@ public class AdminService {
         return typeRepository.findAll();
     }
 
+    /** Τύπος για τη σελίδα επεξεργασίας (UC-13), και ανενεργός. */
+    @Transactional(readOnly = true)
+    public ApplicationType getType(Long adminId, Long typeId) {
+        actors.requireRole(adminId, Role.ADMIN);
+        return type(typeId);
+    }
+
     // ------------------------------------------------------------------ UC-13 δικαιολογητικά
+
+    @Transactional(readOnly = true)
+    public List<DocumentRequirement> listRequirements(Long adminId, Long typeId) {
+        actors.requireRole(adminId, Role.ADMIN);
+        type(typeId);
+        return requirementRepository.findByApplicationTypeIdOrderByNameAsc(typeId);
+    }
+
+    /**
+     * Εισαγωγή δικαιολογητικών από το MITOS (UC-13). GET στη διαδικασία του τύπου και μετατροπή κάθε
+     * {@code process_evidence} σε {@link DocumentRequirement}, ώστε ο Admin να μην τα πληκτρολογεί.
+     * Τα αποτελέσματα είναι πρόταση: ο Admin μετά διορθώνει, σβήνει ή αλλάζει τα υποχρεωτικά.
+     * <ul>
+     *   <li>Το GET γίνεται εκτός συναλλαγής· οι εγγραφές μπαίνουν όλες μαζί ({@code saveAll}, μία συναλλαγή).</li>
+     *   <li>Όσα υπάρχουν ήδη με το ίδιο όνομα παραλείπονται, άρα η επανάληψη είναι ασφαλής.</li>
+     *   <li>MITOS εκτός λειτουργίας: {@code RemoteUnavailableException} και καμία αλλαγή.</li>
+     * </ul>
+     */
+    public MitosImportResult importRequirementsFromMitos(Long adminId, Long typeId) {
+        actors.requireRole(adminId, Role.ADMIN);
+        ApplicationType type = type(typeId);
+        if (type.getMitosId() == null || type.getMitosId().isBlank()) {
+            throw new BusinessRuleException("Ορίστε πρώτα τον κωδικό MITOS της υπηρεσίας.");
+        }
+        ProcedureDTO procedure = catalogService.requireProcedure(type);
+        String title = procedure.titleEl() != null ? procedure.titleEl() : procedure.titleEn();
+        if (procedure.evidences() == null || procedure.evidences().isEmpty()) {
+            String summary = procedure.evidencesSummary() != null ? " (" + procedure.evidencesSummary() + ")" : "";
+            throw new BusinessRuleException("Το MITOS δεν δίνει δικαιολογητικά για αυτή τη διαδικασία" + summary + ".");
+        }
+
+        Set<String> existing = new HashSet<>();
+        requirementRepository.findByApplicationTypeIdOrderByNameAsc(typeId)
+                .forEach(r -> existing.add(r.getName().toLowerCase(Locale.ROOT)));
+
+        List<DocumentRequirement> toAdd = new ArrayList<>();
+        int skipped = 0;
+        for (ProcedureDTO.Evidence ev : procedure.evidences()) {
+            String text = trimToNull(ev.description()) != null ? trimToNull(ev.description()) : trimToNull(ev.type());
+            if (text == null) {
+                skipped++;
+                continue;
+            }
+            String name = shorten(text, MAX_REQUIREMENT_NAME);
+            if (!existing.add(name.toLowerCase(Locale.ROOT))) {
+                skipped++;
+                continue;
+            }
+            DocumentRequirement r = new DocumentRequirement();
+            r.setApplicationType(type);
+            r.setName(name);
+            r.setMandatory(true);
+            String instructions = name.equals(text) ? null : text;
+            if (trimToNull(ev.type()) != null && !ev.type().trim().equals(text)) {
+                instructions = instructions == null ? "Κατηγορία MITOS: " + ev.type().trim()
+                        : instructions + " · Κατηγορία MITOS: " + ev.type().trim();
+            }
+            r.setInstructions(instructions == null ? null : shorten(instructions, 2000));
+            toAdd.add(r);
+        }
+        try {
+            requirementRepository.saveAll(toAdd);
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            throw new ConflictException("Τα δικαιολογητικά άλλαξαν ταυτόχρονα. Δοκιμάστε ξανά.", e);
+        }
+        return new MitosImportResult(toAdd.size(), skipped, title);
+    }
+
+    /** Κόβει σε όριο λέξης και προσθέτει «…» όταν το κείμενο είναι μεγαλύτερο από {@code max}. */
+    static String shorten(String text, int max) {
+        String t = text.replaceAll("\\s+", " ").trim();
+        if (t.length() <= max) {
+            return t;
+        }
+        int cut = t.lastIndexOf(' ', max - 1);
+        if (cut < max / 2) {
+            cut = max - 1;
+        }
+        return t.substring(0, cut).trim() + "…";
+    }
 
     @Transactional
     public DocumentRequirement addRequirement(Long adminId, Long typeId, RequirementCommand cmd) {
@@ -188,11 +280,13 @@ public class AdminService {
      * το Document δεν έχει FK στην απαίτηση.
      */
     @Transactional
-    public void removeRequirement(Long adminId, Long requirementId) {
+    public Long removeRequirement(Long adminId, Long requirementId) {
         actors.requireRole(adminId, Role.ADMIN);
         DocumentRequirement r = requirementRepository.findById(requirementId)
                 .orElseThrow(() -> new NotFoundException("Το δικαιολογητικό δεν βρέθηκε."));
+        Long typeId = r.getApplicationType().getId();
         requirementRepository.delete(r);
+        return typeId; // για να επιστρέψει ο controller στη σελίδα του τύπου
     }
 
     // ------------------------------------------------------------------ UC-15 ωράρια

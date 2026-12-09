@@ -40,8 +40,8 @@ import java.util.stream.Collectors;
  * <p>
  * Συναλλαγές (Πίνακας 12):
  * <ul>
- *   <li>TX-1 υποβολή: INSERT application + documents + status_history. Το GET στο MITOS και η εγγραφή
- *       των αρχείων γίνονται ΠΡΙΝ. Σε UNIQUE violation του πρωτοκόλλου: νέα συναλλαγή με νέο αριθμό.</li>
+ *   <li>TX-1 υποβολή: INSERT application + documents + status_history. Η εγγραφή των προσωρινών αρχείων
+ *       γίνεται ΠΡΙΝ. Σε UNIQUE violation του πρωτοκόλλου: νέα συναλλαγή με νέο αριθμό.</li>
  *   <li>TX-2 απόφαση: SELECT ... FOR UPDATE, UPDATE status, INSERT status_history.</li>
  *   <li>TX-5 συμπλήρωση: INSERT document + INSERT status_history.</li>
  * </ul>
@@ -95,8 +95,10 @@ public class RequestService {
 
     /**
      * UC-04. Η μέθοδος ΔΕΝ είναι @Transactional: ανοίγει δική της συναλλαγή (TX-1) μόνο αφού περάσουν
-     * οι έλεγχοι και η κλήση στο MITOS, και ξανανοίγει νέα αν συγκρουστεί το πρωτόκολλο (στην PostgreSQL
-     * μια συναλλαγή που απέτυχε σε constraint δεν μπορεί να συνεχίσει).
+     * οι έλεγχοι, και ξανανοίγει νέα αν συγκρουστεί το πρωτόκολλο (στην PostgreSQL μια συναλλαγή που
+     * απέτυχε σε constraint δεν μπορεί να συνεχίσει). Δεν καλεί το MITOS: τα δικαιολογητικά του τύπου είναι
+     * ήδη στη βάση (ο Admin τα όρισε ή τα εισήγαγε από το MITOS), άρα η υποβολή δεν εξαρτάται από τη
+     * διαθεσιμότητά του (T22).
      */
     public Application submit(Long citizenId, SubmitApplicationCommand cmd) {
         User citizen = actors.requireRole(citizenId, Role.CITIZEN);
@@ -125,9 +127,6 @@ public class RequestService {
 
         // Έλεγχοι εισόδου πριν από κάθε εγγραφή (400, καμία αποθήκευση: T07)
         validateDocuments(type, files);
-
-        // GET MITOS πριν τη συναλλαγή. Αποτυχία -> RemoteUnavailableException (503), καμία υποβολή (T22).
-        catalogService.requireProcedure(type);
 
         List<StoredFile> stored = new ArrayList<>();
         try {
