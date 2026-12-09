@@ -1,15 +1,17 @@
 package com.hua.mygov.govapp.controller.mvc;
 
+import com.hua.mygov.govapp.core.security.CurrentUserProvider;
 import com.hua.mygov.govapp.core.service.AuthService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
+import com.hua.mygov.govapp.core.service.exception.NotFoundException;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.RegisterCommand;
+import com.hua.mygov.govapp.core.service.model.ServiceResults.EmailDelivery;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.RegistrationResult;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -20,104 +22,148 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 /**
- * MVC Controller για την αυθεντικοποίηση και εγγραφή χρηστών (σελίδες Thymeleaf).
- * Δεν καλεί απευθείας Repository· αναθέτει όλη την επιχειρησιακή λογική στο AuthService.
+ * MVC Controller για σύνδεση, εγγραφή και επιβεβαίωση email (UC-01).
+ * Το POST /login το χειρίζεται το Spring Security (formLogin στο SecurityConfig).
+ * Δεν καλεί απευθείας Repository· όλη η λογική είναι στο AuthService.
  */
 @Controller
-@RequiredArgsConstructor
 public class AuthMvcController {
 
-    // Το service που εκτελεί την επιχειρησιακή λογική εγγραφής και επαλήθευσης
     private final AuthService authService;
+    private final CurrentUserProvider currentUserProvider;
 
-    // Constructor injection του AuthService
-    public AuthMvcController(AuthService authService) {
+    public AuthMvcController(final AuthService authService, final CurrentUserProvider currentUserProvider) {
+        if (authService == null) throw new NullPointerException();
+        if (currentUserProvider == null) throw new NullPointerException();
         this.authService = authService;
+        this.currentUserProvider = currentUserProvider;
     }
 
-    /**
-     * Αντικείμενο φόρμας (form-backing object) για την εγγραφή χρήστη,
-     * με κανόνες validation (Bean Validation / Jakarta Validation).
-     */
+    /** Φόρμα εγγραφής (form-backing object) με Bean Validation. */
     public record RegisterForm(
             @NotBlank(message = "Το όνομα χρήστη είναι υποχρεωτικό")
             @Size(max = 50, message = "Έως 50 χαρακτήρες") String username,
-
             @NotBlank(message = "Το email είναι υποχρεωτικό")
-            @Email(message = "Μη έγκυρη μορφή email") String email,
-
+            @Email(message = "Γράψτε το email στη μορφή onoma@example.gr") String email,
             @NotBlank(message = "Ο κωδικός είναι υποχρεωτικός")
-            @Size(min = 8, message = "Ο κωδικός πρέπει να έχει τουλάχιστον 8 χαρακτήρες") String password
+            @Size(min = 8, max = 72, message = "Ο κωδικός πρέπει να έχει 8 έως 72 χαρακτήρες") String password
     ) {}
 
-    /**
-     * Εμφανίζει τη σελίδα σύνδεσης (/login) και προαιρετικά μηνύματα
-     * όταν υπάρχει σφάλμα σύνδεσης (?error) ή αποσύνδεση (?logout).
-     */
-    @GetMapping("/login")
-    public String loginPage(
-            @RequestParam(required = false) String error,
-            @RequestParam(required = false) String logout,
-            Model model
-    ) {
-        model.addAttribute("pageTitle", "Σύνδεση");
+    // ------------------------------------------------------------------ Σύνδεση
 
+    @GetMapping("/login")
+    public String loginPage(@RequestParam(required = false) final String error,
+                            @RequestParam(required = false) final String logout,
+                            final Model model) {
+        if (this.currentUserProvider.getCurrentUser().isPresent()) {
+            return "redirect:/";
+        }
+        model.addAttribute("pageTitle", "Σύνδεση");
         if (error != null) {
-            model.addAttribute("errorMessage", "Λάθος στοιχεία σύνδεσης. Προσπαθήστε ξανά.");
+            model.addAttribute("errorMessage",
+                    "Το όνομα χρήστη ή ο κωδικός δεν είναι σωστά. Αν μόλις κάνατε εγγραφή, επιβεβαιώστε πρώτα το email σας.");
         }
         if (logout != null) {
-            model.addAttribute("infoMessage", "Αποσυνδεθήκατε με επιτυχία.");
+            model.addAttribute("infoMessage", "Αποσυνδεθήκατε.");
         }
-
-        // Επιστρέφει το Thymeleaf template src/main/resources/templates/auth/login.html
         return "auth/login";
     }
 
-    /**
-     * Εμφανίζει τη φόρμα εγγραφής (/register) με ένα αρχικό κενό RegisterForm.
-     */
-    @GetMapping("/register")
-    public String registerForm(Model model) {
-        model.addAttribute("pageTitle", "Εγγραφή");
-        model.addAttribute("registerForm", new RegisterForm("", "", ""));
+    // ------------------------------------------------------------------ Εγγραφή
 
-        // Επιστρέφει το Thymeleaf template src/main/resources/templates/auth/register.html
+    @GetMapping("/register")
+    public String registerForm(final Model model) {
+        if (this.currentUserProvider.getCurrentUser().isPresent()) {
+            return "redirect:/";
+        }
+        model.addAttribute("pageTitle", "Δημιουργία λογαριασμού");
+        model.addAttribute("registerForm", new RegisterForm("", "", ""));
         return "auth/register";
     }
 
-    /**
-     * Δέχεται την υποβολή της φόρμας εγγραφής (POST /register),
-     * ελέγχει τα πεδία και καλεί το AuthService για τη δημιουργία λογαριασμού.
-     */
     @PostMapping("/register")
-    public String registerSubmit(
-            @Valid @ModelAttribute("registerForm") RegisterForm form, // Δένει τα πεδία της φόρμας και τρέχει validation
-            BindingResult bindingResult,                              // Κρατάει τα σφάλματα validation
-            RedirectAttributes redirectAttributes,                      // Περνάει flash μηνύματα μετά από redirect
-            Model model                                                 // Περνάει δεδομένα όταν επιστρέφουμε στο ίδιο view
-    ) {
-        // 1. Αν υπάρχουν σφάλματα στα πεδία της φόρμας, μένουμε στη σελίδα εγγραφής
+    public String registerSubmit(@Valid @ModelAttribute("registerForm") final RegisterForm form,
+                                 final BindingResult bindingResult,
+                                 final RedirectAttributes redirect,
+                                 final Model model) {
+        model.addAttribute("pageTitle", "Δημιουργία λογαριασμού");
         if (bindingResult.hasErrors()) {
-            model.addAttribute("pageTitle", "Εγγραφή");
             model.addAttribute("errorMessage", "Ελέγξτε τα πεδία της φόρμας.");
             return "auth/register";
         }
-
         try {
-            // 2. Μετατρέπουμε τη φόρμα σε RegisterCommand και καλούμε το service
-            RegistrationResult result = authService.register(
-                    new RegisterCommand(form.username(), form.email(), form.password())
-            );
-
-            // 3. Σε επιτυχία, περνάμε μήνυμα μέσω redirect (Post/Redirect/Get pattern)
-            redirectAttributes.addFlashAttribute("successMessage", result.message());
-            return "redirect:/login";
-        } catch (ConflictException | BusinessRuleException ex) {
-            // 4. Αν παραβιαστεί επιχειρησιακός κανόνας ή υπάρχει διπλότυπο email/username,
-            // εμφανίζουμε το μήνυμα σφάλματος ξανά στη φόρμα εγγραφής
-            model.addAttribute("pageTitle", "Εγγραφή");
-            model.addAttribute("errorMessage", ex.getMessage());
+            final RegistrationResult result = this.authService.register(
+                    new RegisterCommand(form.username(), form.email(), form.password()));
+            addDeliveryMessage(result, redirect);
+            // Επόμενο βήμα: ο πολίτης γράφει τον κωδικό που του στείλαμε
+            redirect.addAttribute("email", result.email());
+            return "redirect:/verify";
+        } catch (ConflictException | BusinessRuleException e) {
+            // Διπλότυπο username/email ή παραβίαση κανόνα: μένουμε στη φόρμα με τα στοιχεία που έγραψε
+            model.addAttribute("errorMessage", e.getMessage());
             return "auth/register";
+        }
+    }
+
+    // ------------------------------------------------------------------ Επιβεβαίωση email
+
+    @GetMapping("/verify")
+    public String verifyForm(final Model model) {
+        model.addAttribute("pageTitle", "Επιβεβαίωση email");
+        return "auth/verify";
+    }
+
+    @PostMapping("/verify")
+    public String verifySubmit(@RequestParam(required = false) final String email,
+                               @RequestParam(required = false) final String code,
+                               final RedirectAttributes redirect) {
+        if (email == null || email.isBlank() || code == null || !code.trim().matches("\\d{6}")) {
+            redirect.addFlashAttribute("errorMessage", "Γράψτε το email σας και τον εξαψήφιο κωδικό.");
+            redirect.addAttribute("email", email);
+            return "redirect:/verify";
+        }
+        try {
+            this.authService.verify(email, code.trim());
+            redirect.addFlashAttribute("successMessage",
+                    "Το email επιβεβαιώθηκε. Συνδεθείτε με το όνομα χρήστη και τον κωδικό σας.");
+            return "redirect:/login";
+        } catch (ConflictException e) {
+            // Ο λογαριασμός είναι ήδη ενεργός
+            redirect.addFlashAttribute("infoMessage", e.getMessage());
+            return "redirect:/login";
+        } catch (BusinessRuleException | NotFoundException e) {
+            redirect.addFlashAttribute("errorMessage", e.getMessage());
+            redirect.addAttribute("email", email);
+            return "redirect:/verify";
+        }
+    }
+
+    @PostMapping("/verify/resend")
+    public String resendCode(@RequestParam(required = false) final String email,
+                             final RedirectAttributes redirect) {
+        redirect.addAttribute("email", email);
+        if (email == null || email.isBlank()) {
+            redirect.addFlashAttribute("errorMessage", "Γράψτε το email σας και πατήστε ξανά «Αποστολή νέου κωδικού».");
+            return "redirect:/verify";
+        }
+        try {
+            addDeliveryMessage(this.authService.resendCode(email), redirect);
+        } catch (ConflictException | BusinessRuleException | NotFoundException e) {
+            redirect.addFlashAttribute("errorMessage", e.getMessage());
+        }
+        return "redirect:/verify";
+    }
+
+    /** Το αποτέλεσμα της αποστολής (SENT / UNCERTAIN / NOT_SENT) γίνεται μήνυμα στη σελίδα επιβεβαίωσης. */
+    private static void addDeliveryMessage(final RegistrationResult result, final RedirectAttributes redirect) {
+        if (result.delivery() == EmailDelivery.SENT) {
+            redirect.addFlashAttribute("successMessage", "Στείλαμε κωδικό επιβεβαίωσης στο " + result.email() + ".");
+        } else if (result.delivery() == EmailDelivery.UNCERTAIN) {
+            redirect.addFlashAttribute("infoMessage",
+                    "Το email μάλλον στάλθηκε, αλλά η επιβεβαίωση από τον πάροχο καθυστέρησε. Αν δεν έρθει σε λίγα λεπτά, ζητήστε νέο κωδικό.");
+        } else {
+            redirect.addFlashAttribute("errorMessage",
+                    "Ο λογαριασμός δημιουργήθηκε, αλλά το email δεν στάλθηκε. Πατήστε «Αποστολή νέου κωδικού».");
         }
     }
 }

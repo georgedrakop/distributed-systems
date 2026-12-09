@@ -1,19 +1,23 @@
 package com.hua.mygov.govapp.controller.mvc;
 
+import com.hua.mygov.govapp.core.model.entity.Department;
+import com.hua.mygov.govapp.core.model.entity.User;
 import com.hua.mygov.govapp.core.model.enums.Role;
+import com.hua.mygov.govapp.core.security.CurrentUserProvider;
 import com.hua.mygov.govapp.core.service.AdminService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
-import com.hua.mygov.govapp.core.service.exception.ForbiddenException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ApplicationTypeCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.StaffAccountCommand;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -25,211 +29,133 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.security.Principal;
-
 /**
- * MVC Controller για τις σελίδες διαχείρισης του ADMIN (Thymeleaf).
- * Καλεί αποκλειστικά το AdminService και δεν αγγίζει απευθείας Repositories.
+ * MVC Controller διαχείρισης: στατιστικά, υπηρεσίες, τμήματα, λογαριασμοί προσωπικού.
+ * Μία σελίδα (admin/dashboard) με ενότητες. Μόνο για ROLE_ADMIN (@PreAuthorize σε όλη την κλάση).
  */
 @Controller
 @RequestMapping("/admin")
+@PreAuthorize("hasRole('ADMIN')")
 public class AdminMvcController {
 
     private final AdminService adminService;
+    private final CurrentUserProvider currentUserProvider;
 
-    // Constructor injection του AdminService
-    public AdminMvcController(AdminService adminService) {
+    public AdminMvcController(final AdminService adminService, final CurrentUserProvider currentUserProvider) {
+        if (adminService == null) throw new NullPointerException();
+        if (currentUserProvider == null) throw new NullPointerException();
         this.adminService = adminService;
+        this.currentUserProvider = currentUserProvider;
     }
 
-    // ------------------------------------------------------------------ Form Records (Validation)
-
-    /** Φόρμα δημιουργίας τύπου αιτήματος (UC-13 / UC-14). */
     public record CreateTypeForm(
-            @NotBlank(message = "Το όνομα τύπου είναι υποχρεωτικό")
+            @NotBlank(message = "Το όνομα της υπηρεσίας είναι υποχρεωτικό")
             @Size(max = 200, message = "Έως 200 χαρακτήρες") String name,
             String description,
             @NotNull(message = "Επιλέξτε τμήμα") Long departmentId,
             String mitosId,
-            @Min(value = 1, message = "Τουλάχιστον 1 ημέρα") Integer deadlineDays
+            @NotNull(message = "Ορίστε προθεσμία")
+            @Min(value = 1, message = "Τουλάχιστον 1 ημέρα")
+            @Max(value = 365, message = "Έως 365 ημέρες") Integer deadlineDays
     ) {}
 
-    /** Φόρμα δημιουργίας λογαριασμού προσωπικού (ΠΑ-02). */
     public record CreateStaffForm(
             @NotBlank(message = "Το όνομα χρήστη είναι υποχρεωτικό")
             @Size(max = 50, message = "Έως 50 χαρακτήρες") String username,
             @NotBlank(message = "Το email είναι υποχρεωτικό")
-            @Email(message = "Μη έγκυρη μορφή email") String email,
+            @Email(message = "Γράψτε το email στη μορφή onoma@example.gr") String email,
             @NotBlank(message = "Ο κωδικός είναι υποχρεωτικός")
-            @Size(min = 8, message = "Τουλάχιστον 8 χαρακτήρες") String password,
+            @Size(min = 8, max = 72, message = "Ο κωδικός πρέπει να έχει 8 έως 72 χαρακτήρες") String password,
             @NotNull(message = "Επιλέξτε ρόλο") Role role,
-            Long departmentId // Απαιτείται όταν role == EMPLOYEE
+            Long departmentId // υποχρεωτικό όταν role == EMPLOYEE (ελέγχεται στο AdminService)
     ) {}
 
-    // ------------------------------------------------------------------ Dashboard / Στατιστικά (UC-16)
-
-    /**
-     * Κεντρική σελίδα διαχείρισης (/admin) με στατιστικά, τμήματα και τύπους αιτημάτων.
-     */
     @GetMapping
-    public String dashboard(Principal principal, Model model) {
-        model.addAttribute("pageTitle", "Διαχείριση Συστήματος");
+    public String dashboard(final Model model) {
+        this.populateDashboard(model);
+        return "admin/dashboard";
+    }
 
+    @PostMapping("/departments")
+    public String createDepartment(@RequestParam(required = false) final String name,
+                                   @RequestParam(required = false) final String description,
+                                   final RedirectAttributes redirect) {
+        final long adminId = this.currentUserProvider.requiredAdminId();
+        final Department created = this.adminService.createDepartment(adminId, name, description);
+        redirect.addFlashAttribute("successMessage", "Δημιουργήθηκε το τμήμα «" + created.getName() + "».");
+        return "redirect:/admin#departments";
+    }
+
+    @PostMapping("/types")
+    public String createApplicationType(@Valid @ModelAttribute("typeForm") final CreateTypeForm form,
+                                        final BindingResult bindingResult,
+                                        final RedirectAttributes redirect,
+                                        final Model model) {
+        final long adminId = this.currentUserProvider.requiredAdminId();
+        if (bindingResult.hasErrors()) {
+            model.addAttribute("errorMessage", "Ελέγξτε τα στοιχεία της νέας υπηρεσίας.");
+            this.populateDashboard(model);
+            return "admin/dashboard";
+        }
+        try {
+            this.adminService.createApplicationType(adminId, new ApplicationTypeCommand(
+                    form.name(), form.description(), form.departmentId(), form.mitosId(), form.deadlineDays()));
+            redirect.addFlashAttribute("successMessage", "Η υπηρεσία «" + form.name() + "» δημιουργήθηκε.");
+            return "redirect:/admin#types";
+        } catch (ConflictException | BusinessRuleException | NotFoundException e) {
+            model.addAttribute("errorMessage", e.getMessage());
+            this.populateDashboard(model);
+            return "admin/dashboard";
+        }
+    }
+
+    @PostMapping("/types/{id}/active")
+    public String toggleTypeActive(@PathVariable final Long id,
+                                   @RequestParam final boolean active,
+                                   final RedirectAttributes redirect) {
+        final long adminId = this.currentUserProvider.requiredAdminId();
+        this.adminService.setActive(adminId, id, active);
+        redirect.addFlashAttribute("successMessage",
+                active ? "Η υπηρεσία ενεργοποιήθηκε." : "Η υπηρεσία απενεργοποιήθηκε.");
+        return "redirect:/admin#types";
+    }
+
+    @PostMapping("/staff")
+    public String createStaffAccount(@Valid @ModelAttribute("staffForm") final CreateStaffForm form,
+                                     final BindingResult bindingResult,
+                                     final RedirectAttributes redirect,
+                                     final Model model) {
+        final long adminId = this.currentUserProvider.requiredAdminId();
+        if (bindingResult.hasErrors()) {
+            model.addAttribute("errorMessage", "Ελέγξτε τα στοιχεία του λογαριασμού.");
+            this.populateDashboard(model);
+            return "admin/dashboard";
+        }
+        try {
+            final User created = this.adminService.createStaffAccount(adminId, new StaffAccountCommand(
+                    form.username(), form.email(), form.password(), form.role(), form.departmentId()));
+            redirect.addFlashAttribute("successMessage",
+                    "Δημιουργήθηκε ο λογαριασμός «" + created.getUsername() + "».");
+            return "redirect:/admin#staff";
+        } catch (ConflictException | BusinessRuleException | NotFoundException e) {
+            model.addAttribute("errorMessage", e.getMessage());
+            this.populateDashboard(model);
+            return "admin/dashboard";
+        }
+    }
+
+    /** Γεμίζει όλη τη σελίδα. Καλείται και όταν ξαναδείχνουμε μια φόρμα μετά από σφάλμα, ώστε να μη χάνονται δεδομένα. */
+    private void populateDashboard(final Model model) {
+        final long adminId = this.currentUserProvider.requiredAdminId();
+        model.addAttribute("pageTitle", "Διαχείριση");
+        model.addAttribute("stats", this.adminService.statistics(adminId));
+        model.addAttribute("departments", this.adminService.listDepartments());
+        model.addAttribute("types", this.adminService.listAllTypes(adminId));
         if (!model.containsAttribute("typeForm")) {
             model.addAttribute("typeForm", new CreateTypeForm("", "", null, "", 30));
         }
         if (!model.containsAttribute("staffForm")) {
             model.addAttribute("staffForm", new CreateStaffForm("", "", "", Role.EMPLOYEE, null));
         }
-
-        try {
-            Long adminId = resolveCurrentAdminId(principal);
-            model.addAttribute("stats", adminService.statistics(adminId));
-            model.addAttribute("departments", adminService.listDepartments());
-            model.addAttribute("types", adminService.listAllTypes(adminId));
-        } catch (ForbiddenException | NotFoundException | BusinessRuleException ex) {
-            model.addAttribute("errorMessage", ex.getMessage());
-        }
-
-        return "admin/dashboard";
-    }
-
-    // ------------------------------------------------------------------ Τμήματα
-
-    /**
-     * Δημιουργία νέου τμήματος (POST /admin/departments).
-     */
-    @PostMapping("/departments")
-    public String createDepartment(
-            @RequestParam String name,
-            @RequestParam(required = false) String description,
-            Principal principal,
-            RedirectAttributes redirectAttributes
-    ) {
-        try {
-            Long adminId = resolveCurrentAdminId(principal);
-            var created = adminService.createDepartment(adminId, name, description);
-            redirectAttributes.addFlashAttribute("successMessage", "Δημιουργήθηκε το τμήμα: " + created.getName());
-        } catch (ForbiddenException | ConflictException | BusinessRuleException ex) {
-            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
-        }
-        return "redirect:/admin";
-    }
-
-    // ------------------------------------------------------------------ Τύποι Αιτημάτων (UC-13 / UC-14)
-
-    /**
-     * Δημιουργία νέου τύπου αιτήματος (POST /admin/types).
-     */
-    @PostMapping("/types")
-    public String createApplicationType(
-            @Valid @ModelAttribute("typeForm") CreateTypeForm form,
-            BindingResult bindingResult,
-            Principal principal,
-            RedirectAttributes redirectAttributes,
-            Model model
-    ) {
-        if (bindingResult.hasErrors()) {
-            model.addAttribute("pageTitle", "Διαχείριση Συστήματος");
-            model.addAttribute("errorMessage", "Ελέγξτε τα στοιχεία του τύπου αιτήματος.");
-            return "admin/dashboard";
-        }
-
-        try {
-            Long adminId = resolveCurrentAdminId(principal);
-            ApplicationTypeCommand cmd = new ApplicationTypeCommand(
-                    form.name(),
-                    form.description(),
-                    form.departmentId(),
-                    form.mitosId(),
-                    form.deadlineDays()
-            );
-            adminService.createApplicationType(adminId, cmd);
-            redirectAttributes.addFlashAttribute("successMessage", "Ο τύπος αιτήματος δημιουργήθηκε.");
-            return "redirect:/admin";
-        } catch (ForbiddenException | NotFoundException | ConflictException | BusinessRuleException ex) {
-            model.addAttribute("pageTitle", "Διαχείριση Συστήματος");
-            model.addAttribute("errorMessage", ex.getMessage());
-            return "admin/dashboard";
-        }
-    }
-
-    /**
-     * Ενεργοποίηση / απενεργοποίηση τύπου αιτήματος (POST /admin/types/{id}/active).
-     */
-    @PostMapping("/types/{id}/active")
-    public String toggleTypeActive(
-            @PathVariable Long id,
-            @RequestParam boolean active,
-            Principal principal,
-            RedirectAttributes redirectAttributes
-    ) {
-        try {
-            Long adminId = resolveCurrentAdminId(principal);
-            adminService.setActive(adminId, id, active);
-            redirectAttributes.addFlashAttribute(
-                    "successMessage",
-                    active ? "Ο τύπος αιτήματος ενεργοποιήθηκε." : "Ο τύπος αιτήματος απενεργοποιήθηκε."
-            );
-        } catch (ForbiddenException | NotFoundException | BusinessRuleException ex) {
-            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
-        }
-        return "redirect:/admin";
-    }
-
-    // ------------------------------------------------------------------ Λογαριασμοί Προσωπικού (ΠΑ-02)
-
-    /**
-     * Δημιουργία λογαριασμού EMPLOYEE ή ADMIN (POST /admin/staff).
-     */
-    @PostMapping("/staff")
-    public String createStaffAccount(
-            @Valid @ModelAttribute("staffForm") CreateStaffForm form,
-            BindingResult bindingResult,
-            Principal principal,
-            RedirectAttributes redirectAttributes,
-            Model model
-    ) {
-        if (bindingResult.hasErrors()) {
-            model.addAttribute("pageTitle", "Διαχείριση Συστήματος");
-            model.addAttribute("errorMessage", "Ελέγξτε τα στοιχεία λογαριασμού προσωπικού.");
-            return "admin/dashboard";
-        }
-
-        try {
-            Long adminId = resolveCurrentAdminId(principal);
-            StaffAccountCommand cmd = new StaffAccountCommand(
-                    form.username(),
-                    form.email(),
-                    form.password(),
-                    form.role(),
-                    form.departmentId()
-            );
-            var created = adminService.createStaffAccount(adminId, cmd);
-            redirectAttributes.addFlashAttribute(
-                    "successMessage",
-                    "Δημιουργήθηκε ο λογαριασμός προσωπικού: " + created.getUsername()
-            );
-            return "redirect:/admin";
-        } catch (ForbiddenException | NotFoundException | ConflictException | BusinessRuleException ex) {
-            model.addAttribute("pageTitle", "Διαχείριση Συστήματος");
-            model.addAttribute("errorMessage", ex.getMessage());
-            return "admin/dashboard";
-        }
-    }
-
-    // ------------------------------------------------------------------ Βοηθητικό
-
-    /**
-     * Επιστρέφει το ID του συνδεδεμένου διαχειριστή.
-     * Σύνδεσέ το με το δικό σας UserDetails ή μέθοδο εύρεσης ID από service.
-     */
-    private Long resolveCurrentAdminId(Principal principal) {
-        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
-            throw new ForbiddenException("Απαιτείται σύνδεση διαχειριστή.");
-        }
-        throw new ForbiddenException(
-                "Συνδέστε το resolveCurrentAdminId με το ID του χρήστη '" + principal.getName() + "'."
-        );
     }
 }

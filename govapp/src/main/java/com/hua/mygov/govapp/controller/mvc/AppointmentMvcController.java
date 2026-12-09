@@ -1,245 +1,200 @@
 package com.hua.mygov.govapp.controller.mvc;
 
+import com.hua.mygov.govapp.core.model.entity.Appointment;
+import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
+import com.hua.mygov.govapp.core.security.CurrentUserProvider;
+import com.hua.mygov.govapp.core.service.AdminService;
 import com.hua.mygov.govapp.core.service.AppointmentService;
+import com.hua.mygov.govapp.core.service.RequestService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.BookAppointmentCommand;
-import com.hua.mygov.govapp.core.service.model.ServiceResults.Slot;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.FutureOrPresent;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.security.Principal;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalTime;
-import java.util.List;
+import java.time.format.DateTimeFormatter;
 
 /**
- * MVC Controller για τα ραντεβού (σελίδες Thymeleaf).
- * Καλεί αποκλειστικά το AppointmentService για επιχειρησιακή λογική, συναλλαγές και κανόνες BR-04 / BR-05.
+ * MVC Controller για τα ραντεβού: κράτηση/ακύρωση από πολίτη και διαχείριση ημέρας από υπάλληλο.
+ * Καλεί αποκλειστικά services. Ρόλοι με @PreAuthorize, τρέχων χρήστης από το CurrentUserProvider.
  */
 @Controller
 @RequestMapping("/appointments")
 public class AppointmentMvcController {
 
-    private final AppointmentService appointmentService;
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 
-    // Constructor injection του AppointmentService (όχι Repository)
-    public AppointmentMvcController(AppointmentService appointmentService) {
+    private final AppointmentService appointmentService;
+    private final AdminService adminService;
+    private final RequestService requestService;
+    private final CurrentUserProvider currentUserProvider;
+    private final Clock clock;
+
+    public AppointmentMvcController(final AppointmentService appointmentService,
+                                    final AdminService adminService,
+                                    final RequestService requestService,
+                                    final CurrentUserProvider currentUserProvider,
+                                    final Clock clock) {
+        if (appointmentService == null) throw new NullPointerException();
+        if (adminService == null) throw new NullPointerException();
+        if (requestService == null) throw new NullPointerException();
+        if (currentUserProvider == null) throw new NullPointerException();
+        if (clock == null) throw new NullPointerException();
         this.appointmentService = appointmentService;
+        this.adminService = adminService;
+        this.requestService = requestService;
+        this.currentUserProvider = currentUserProvider;
+        this.clock = clock;
     }
 
-    /**
-     * Αντικείμενο φόρμας για κράτηση νέου ραντεβού από πολίτη (UC-07).
-     */
     public record BookAppointmentForm(
-            @NotNull(message = "Επιλέξτε υπηρεσία/τμήμα") Long departmentId,
+            @NotNull(message = "Επιλέξτε τμήμα") Long departmentId,
             @NotNull(message = "Επιλέξτε ημερομηνία")
             @FutureOrPresent(message = "Η ημερομηνία δεν μπορεί να είναι στο παρελθόν")
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            @NotNull(message = "Επιλέξτε ώρα έναρξης")
-            @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime startTime,
-            Long applicationId // Προαιρετική σύνδεση με υφιστάμενο αίτημα του πολίτη
+            @NotNull(message = "Επιλέξτε ώρα")
+            @DateTimeFormat(pattern = "HH:mm") LocalTime startTime,
+            Long applicationId // προαιρετική σύνδεση με αίτημα του πολίτη
     ) {}
 
-    /**
-     * Εμφανίζει τα ραντεβού του συνδεδεμένου πολίτη και (αν δοθούν departmentId + date)
-     * τα διαθέσιμα slots για νέα κράτηση.
-     */
-    @GetMapping
-    public String myAppointments(
-            @RequestParam(required = false) Long departmentId,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            Principal principal,
-            Model model
-    ) {
-        model.addAttribute("pageTitle", "Τα Ραντεβού μου");
-        model.addAttribute("selectedDepartmentId", departmentId);
-        model.addAttribute("selectedDate", date);
+    // ------------------------------------------------------------------ Πολίτης
 
-        // Αν δεν έχει ήδη μπει bookForm (π.χ. μετά από σφάλμα validation), βάζουμε άδεια φόρμα
+    /** Τα ραντεβού μου και κράτηση. Με ?departmentId=&date= εμφανίζονται οι ελεύθερες ώρες. */
+    @GetMapping
+    @PreAuthorize("hasRole('CITIZEN')")
+    public String myAppointments(
+            @RequestParam(required = false) final Long departmentId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) final LocalDate date,
+            final Model model) {
+        final long citizenId = this.currentUserProvider.requiredCitizenId();
         if (!model.containsAttribute("bookForm")) {
             model.addAttribute("bookForm", new BookAppointmentForm(departmentId, date, null, null));
         }
-
-        try {
-            Long citizenId = resolveCurrentUserId(principal);
-            model.addAttribute("appointments", appointmentService.getMyAppointments(citizenId));
-
-            // Αναζήτηση διαθέσιμων slots μόνο όταν ο χρήστης έχει επιλέξει τμήμα και ημερομηνία
-            if (departmentId != null && date != null) {
-                List<Slot> slots = appointmentService.availableSlots(departmentId, date);
-                model.addAttribute("availableSlots", slots);
-            }
-        } catch (NotFoundException | BusinessRuleException ex) {
-            model.addAttribute("errorMessage", ex.getMessage());
-        }
-
+        this.populateCitizenPage(model, citizenId, departmentId, date);
         return "appointments/list";
     }
 
-    /**
-     * Υποβολή κράτησης ραντεβού από πολίτη (POST /appointments/book).
-     */
     @PostMapping("/book")
-    public String bookAppointment(
-            @Valid @ModelAttribute("bookForm") BookAppointmentForm form,
-            BindingResult bindingResult,
-            Principal principal,
-            RedirectAttributes redirectAttributes,
-            Model model
-    ) {
+    @PreAuthorize("hasRole('CITIZEN')")
+    public String bookAppointment(@Valid @ModelAttribute("bookForm") final BookAppointmentForm form,
+                                  final BindingResult bindingResult,
+                                  final RedirectAttributes redirect,
+                                  final Model model) {
+        final long citizenId = this.currentUserProvider.requiredCitizenId();
         if (bindingResult.hasErrors()) {
-            model.addAttribute("pageTitle", "Τα Ραντεβού μου");
             model.addAttribute("errorMessage", "Ελέγξτε τα στοιχεία της κράτησης.");
+            this.populateCitizenPage(model, citizenId, form.departmentId(), form.date());
             return "appointments/list";
         }
-
         try {
-            Long citizenId = resolveCurrentUserId(principal);
-            BookAppointmentCommand cmd = new BookAppointmentCommand(
-                    form.departmentId(),
-                    form.date(),
-                    form.startTime(),
-                    form.applicationId()
-            );
-
-            var created = appointmentService.book(citizenId, cmd);
-            redirectAttributes.addFlashAttribute(
-                    "successMessage",
-                    "Το ραντεβού κλείστηκε για " + created.getDate() + " στις " + created.getStartTime() + "."
-            );
+            final Appointment created = this.appointmentService.book(citizenId, new BookAppointmentCommand(
+                    form.departmentId(), form.date(), form.startTime(), form.applicationId()));
+            redirect.addFlashAttribute("successMessage", "Το ραντεβού κλείστηκε για "
+                    + created.getDate().format(DAY) + " στις " + created.getStartTime().format(TIME) + ".");
             return "redirect:/appointments";
-        } catch (NotFoundException | ConflictException | BusinessRuleException ex) {
-            // Εμφανίζει καθαρά π.χ. σύγκρουση slot (409 -> ConflictException) ή εκτός ωραρίου (BusinessRuleException)
-            model.addAttribute("pageTitle", "Τα Ραντεβού μου");
-            model.addAttribute("errorMessage", ex.getMessage());
+        } catch (ConflictException | BusinessRuleException | NotFoundException e) {
+            // Π.χ. η ώρα κλείστηκε μόλις από άλλον: ξαναδείχνουμε τις ελεύθερες ώρες της ίδιας ημέρας
+            model.addAttribute("errorMessage", e.getMessage());
+            this.populateCitizenPage(model, citizenId, form.departmentId(), form.date());
             return "appointments/list";
         }
     }
 
-    /**
-     * Ακύρωση μελλοντικού ραντεβού από τον πολίτη (POST /appointments/{id}/cancel).
-     */
     @PostMapping("/{id}/cancel")
-    public String cancelByCitizen(
-            @PathVariable Long id,
-            Principal principal,
-            RedirectAttributes redirectAttributes
-    ) {
-        try {
-            Long citizenId = resolveCurrentUserId(principal);
-            appointmentService.cancelByCitizen(citizenId, id);
-            redirectAttributes.addFlashAttribute("successMessage", "Το ραντεβού ακυρώθηκε.");
-        } catch (NotFoundException | ConflictException | BusinessRuleException ex) {
-            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
-        }
+    @PreAuthorize("hasRole('CITIZEN')")
+    public String cancelByCitizen(@PathVariable final Long id, final RedirectAttributes redirect) {
+        final long citizenId = this.currentUserProvider.requiredCitizenId();
+        this.appointmentService.cancelByCitizen(citizenId, id);
+        redirect.addFlashAttribute("successMessage", "Το ραντεβού ακυρώθηκε.");
         return "redirect:/appointments";
     }
 
-    // ------------------------------------------------------------------ Διαχείριση Υπαλλήλου (UC-12)
+    // ------------------------------------------------------------------ Υπάλληλος
 
-    /**
-     * Λίστα ραντεβού τμήματος για υπάλληλο (GET /appointments/department).
-     */
+    /** Ραντεβού του τμήματος για μία ημέρα (χωρίς ?date= η σημερινή). */
     @GetMapping("/department")
+    @PreAuthorize("hasRole('EMPLOYEE')")
     public String departmentAppointments(
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
-            Principal principal,
-            Model model
-    ) {
-        model.addAttribute("pageTitle", "Ραντεβού Τμήματος");
-        model.addAttribute("selectedDate", date);
-
-        try {
-            Long employeeId = resolveCurrentUserId(principal);
-            model.addAttribute("appointments", appointmentService.listForDepartment(employeeId, date));
-        } catch (NotFoundException | BusinessRuleException ex) {
-            model.addAttribute("errorMessage", ex.getMessage());
-        }
-
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) final LocalDate date,
+            final Model model) {
+        final long employeeId = this.currentUserProvider.requiredEmployeeId();
+        final LocalDate day = date != null ? date : LocalDate.now(this.clock);
+        model.addAttribute("pageTitle", "Ραντεβού τμήματος");
+        model.addAttribute("selectedDate", day);
+        model.addAttribute("appointments", this.appointmentService.listForDepartment(employeeId, day));
         return "appointments/department";
     }
 
-    /**
-     * Ολοκλήρωση ραντεβού από υπάλληλο (UC-12).
-     */
     @PostMapping("/{id}/complete")
-    public String completeAppointment(
-            @PathVariable Long id,
-            Principal principal,
-            RedirectAttributes redirectAttributes
-    ) {
-        try {
-            Long employeeId = resolveCurrentUserId(principal);
-            appointmentService.complete(employeeId, id);
-            redirectAttributes.addFlashAttribute("successMessage", "Το ραντεβού σημειώθηκε ως ολοκληρωμένο.");
-        } catch (NotFoundException | ConflictException | BusinessRuleException ex) {
-            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
-        }
-        return "redirect:/appointments/department";
+    @PreAuthorize("hasRole('EMPLOYEE')")
+    public String completeAppointment(@PathVariable final Long id, final HttpServletRequest request,
+                                      final RedirectAttributes redirect) {
+        final long employeeId = this.currentUserProvider.requiredEmployeeId();
+        this.appointmentService.complete(employeeId, id);
+        redirect.addFlashAttribute("successMessage", "Το ραντεβού σημειώθηκε ως ολοκληρωμένο.");
+        return Redirects.back(request, "/appointments/department");
     }
 
-    /**
-     * Σήμανση μη προσέλευσης (NO_SHOW) από υπάλληλο (UC-12).
-     */
     @PostMapping("/{id}/no-show")
-    public String markNoShow(
-            @PathVariable Long id,
-            Principal principal,
-            RedirectAttributes redirectAttributes
-    ) {
-        try {
-            Long employeeId = resolveCurrentUserId(principal);
-            appointmentService.markNoShow(employeeId, id);
-            redirectAttributes.addFlashAttribute("successMessage", "Το ραντεβού σημειώθηκε ως μη προσέλευση (NO_SHOW).");
-        } catch (NotFoundException | ConflictException | BusinessRuleException ex) {
-            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
-        }
-        return "redirect:/appointments/department";
+    @PreAuthorize("hasRole('EMPLOYEE')")
+    public String markNoShow(@PathVariable final Long id, final HttpServletRequest request,
+                             final RedirectAttributes redirect) {
+        final long employeeId = this.currentUserProvider.requiredEmployeeId();
+        this.appointmentService.markNoShow(employeeId, id);
+        redirect.addFlashAttribute("successMessage", "Σημειώθηκε ότι ο πολίτης δεν προσήλθε.");
+        return Redirects.back(request, "/appointments/department");
     }
 
-    /**
-     * Ακύρωση ραντεβού από υπάλληλο με υποχρεωτική αιτιολογία (BR-05).
-     */
     @PostMapping("/{id}/staff-cancel")
-    public String cancelByEmployee(
-            @PathVariable Long id,
-            @RequestParam(required = false) String reason,
-            Principal principal,
-            RedirectAttributes redirectAttributes
-    ) {
-        try {
-            Long employeeId = resolveCurrentUserId(principal);
-            appointmentService.cancelByEmployee(employeeId, id, reason);
-            redirectAttributes.addFlashAttribute("successMessage", "Το ραντεβού ακυρώθηκε από τον υπάλληλο.");
-        } catch (NotFoundException | ConflictException | BusinessRuleException ex) {
-            redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
-        }
-        return "redirect:/appointments/department";
+    @PreAuthorize("hasRole('EMPLOYEE')")
+    public String cancelByEmployee(@PathVariable final Long id,
+                                   @RequestParam(required = false) final String reason,
+                                   final HttpServletRequest request,
+                                   final RedirectAttributes redirect) {
+        final long employeeId = this.currentUserProvider.requiredEmployeeId();
+        this.appointmentService.cancelByEmployee(employeeId, id, reason);
+        redirect.addFlashAttribute("successMessage", "Το ραντεβού ακυρώθηκε.");
+        return Redirects.back(request, "/appointments/department");
     }
 
-    // ------------------------------------------------------------------ Βοηθητικό
+    // ------------------------------------------------------------------ Βοηθητικά
 
-    /**
-     * Επιστρέφει το ID του τρέχοντος συνδεδεμένου χρήστη.
-     * Προσάρμοσέ το στον δικό σας CustomUserDetails ή UserRepository lookup μέσω principal.getName().
-     */
-    private Long resolveCurrentUserId(Principal principal) {
-        if (principal == null || principal.getName() == null || principal.getName().isBlank()) {
-            throw new BusinessRuleException("Απαιτείται σύνδεση χρήστη.");
+    /** Γεμίζει τη σελίδα appointments/list. Χρησιμοποιείται και όταν ξαναδείχνουμε τη φόρμα μετά από σφάλμα. */
+    private void populateCitizenPage(final Model model, final long citizenId,
+                                     final Long departmentId, final LocalDate date) {
+        model.addAttribute("pageTitle", "Τα ραντεβού μου");
+        model.addAttribute("appointments", this.appointmentService.getMyAppointments(citizenId));
+        model.addAttribute("departments", this.adminService.listDepartments());
+        model.addAttribute("applications", this.requestService.getMyApplications(citizenId).stream()
+                .filter(a -> a.getStatus() == Applicationstatus.PENDING)
+                .toList());
+        model.addAttribute("selectedDepartmentId", departmentId);
+        model.addAttribute("selectedDate", date);
+        if (departmentId != null && date != null) {
+            try {
+                model.addAttribute("availableSlots", this.appointmentService.availableSlots(departmentId, date));
+            } catch (BusinessRuleException | NotFoundException e) {
+                model.addAttribute("errorMessage", e.getMessage());
+            }
         }
-        // Αν έχετε δικό σας UserDetails με getId() ή μέθοδο εύρεσης ID από username:
-        // return userService.findIdByUsername(principal.getName());
-        throw new BusinessRuleException(
-                "Συνδέστε το resolveCurrentUserId με το ID του χρήστη '" + principal.getName() + "'."
-        );
     }
 }
