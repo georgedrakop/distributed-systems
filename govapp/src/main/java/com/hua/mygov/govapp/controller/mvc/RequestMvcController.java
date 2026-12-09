@@ -102,10 +102,14 @@ public class RequestMvcController {
     public String submitRequest(@Valid @ModelAttribute("submitForm") final SubmitRequestForm form,
                                 final BindingResult bindingResult,
                                 @RequestParam(name = "files", required = false) final List<MultipartFile> files,
-                                @RequestParam(name = "documentTypes", required = false) final List<String> documentTypes,
+                                final HttpServletRequest request,
                                 final RedirectAttributes redirect,
                                 final Model model) {
         final long citizenId = this.currentUserProvider.requiredCitizenId();
+        // getParameterValues και όχι @RequestParam List<String>: με ένα μόνο δικαιολογητικό το Spring θα
+        // έσπαγε ένα όνομα με κόμμα («Ταυτότητα, διαβατήριο») σε δύο τιμές και θα χαλούσε την αντιστοίχιση.
+        final String[] typeValues = request.getParameterValues("documentTypes");
+        final List<String> documentTypes = typeValues == null ? List.of() : List.of(typeValues);
         if (bindingResult.hasErrors()) {
             model.addAttribute("errorMessage", "Ελέγξτε τα στοιχεία του αιτήματος.");
             this.populateCitizenList(model, citizenId, form.applicationTypeId());
