@@ -106,19 +106,21 @@ class RequestServiceTest {
 
     @Test
     void submit_fakePdf_isRejected() {
-        FileUpload fake = new FileUpload("x.pdf", "application/pdf", file.getSize(), "not a pdf".getBytes(), "Ταυτότητα");
+        FileUpload fake = new FileUpload("x.pdf", "application/pdf", "not a pdf".getBytes().length, "not a pdf".getBytes(), "Ταυτότητα");
         assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(fake), null)))
                 .isInstanceOf(BusinessRuleException.class);
     }
 
     @Test
-    void submit_mitosDown_noSubmission_andTempFilesNotCreated() { // T22
-        when(catalog.requireProcedure(type)).thenThrow(new RemoteUnavailableException("down", null));
+    void submit_whenMitosDown_stillSucceeds_withoutCallingMitos() { // T22
+        // Τα δικαιολογητικά είναι στη βάση· η υποβολή δεν εξαρτάται από το MITOS.
+        when(catalog.requireProcedure(any())).thenThrow(new RemoteUnavailableException("down", null));
+        when(protocols.next()).thenReturn("MCG-2026-000009");
 
-        assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null)))
-                .isInstanceOf(RemoteUnavailableException.class);
-        verify(applications, never()).saveAndFlush(any());
-        assertThat(filesIn("tmp")).isEmpty();
+        Application app = service.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null));
+
+        assertThat(app.getStatus()).isEqualTo(Applicationstatus.PENDING);
+        verify(catalog, never()).requireProcedure(any());
     }
 
     @Test
@@ -293,7 +295,7 @@ class RequestServiceTest {
     }
 
     private static FileUpload pdf(String documentType) {
-        return new FileUpload("doc.pdf", "application/pdf", file.getSize(), PDF, documentType);
+        return new FileUpload("doc.pdf", "application/pdf", PDF.length, PDF, documentType);
     }
 
     private DocumentRequirement requirement(String name, boolean mandatory) {
