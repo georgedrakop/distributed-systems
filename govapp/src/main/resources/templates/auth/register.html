@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Δημιουργία λογαριασμού'})}"></head>
+<!-- AuthMvcController.registerForm / registerSubmit → GET/POST /register
+     Model: registerForm (username, email, password), errorMessage -->
+<body>
+<header th:replace="~{fragments/layout :: header('register')}"></header>
+
+<main id="main" class="auth-layout">
+    <div class="auth">
+    <h1>Δημιουργία λογαριασμού</h1>
+    <p>Θα σας στείλουμε έναν εξαψήφιο κωδικό στο email για να επιβεβαιώσετε ότι είναι δικό σας.</p>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <div class="panel">
+        <form class="form" th:action="@{/register}" th:object="${registerForm}" method="post" novalidate>
+
+            <div class="field" th:classappend="${#fields.hasErrors('username')} ? 'field--invalid'">
+                <label for="username">Όνομα χρήστη</label>
+                <span class="hint">Έως 50 χαρακτήρες, χωρίς το σύμβολο @. Με αυτό θα συνδέεστε.</span>
+                <span class="error" th:if="${#fields.hasErrors('username')}" th:errors="*{username}">Σφάλμα</span>
+                <input type="text" id="username" name="username" th:value="${registerForm.username}" autocomplete="username">
+            </div>
+
+            <div class="field" th:classappend="${#fields.hasErrors('email')} ? 'field--invalid'">
+                <label for="email">Email</label>
+                <span class="error" th:if="${#fields.hasErrors('email')}" th:errors="*{email}">Σφάλμα</span>
+                <input type="email" id="email" name="email" th:value="${registerForm.email}" autocomplete="email">
+            </div>
+
+            <div class="field" th:classappend="${#fields.hasErrors('password')} ? 'field--invalid'">
+                <label for="password">Κωδικός</label>
+                <span class="hint">Τουλάχιστον 8 χαρακτήρες.</span>
+                <span class="error" th:if="${#fields.hasErrors('password')}" th:errors="*{password}">Σφάλμα</span>
+                <input type="password" id="password" name="password" autocomplete="new-password">
+            </div>
+
+            <div class="actions">
+                <button type="submit" class="button">Δημιουργία λογαριασμού</button>
+            </div>
+        </form>
+    </div>
+
+    <p>Έχετε ήδη λογαριασμό; <a th:href="@{/login}">Σύνδεση</a></p>
+    </div>
+
+    <div class="auth__city">
+        <div th:replace="~{fragments/layout :: city('ambient')}"></div>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<th:block th:replace="~{fragments/layout :: city-scripts}"></th:block>
+</body>
+</html>

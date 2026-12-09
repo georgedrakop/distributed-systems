@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Επιβεβαίωση email'})}"></head>
+<!-- ΧΡΕΙΑΖΕΤΑΙ CONTROLLER (βλ. ΟΔΗΓΙΕΣ, σημείο 7):
+       GET  /verify[?email=..]       → "auth/verify"
+       POST /verify (email, code)    → AuthService.verify(...), μετά redirect:/login με successMessage
+                                        ή σε σφάλμα redirect:/verify?email=.. με errorMessage
+       POST /verify/resend (email)   → AuthService.resendCode(...), redirect:/verify?email=..
+     Model: τίποτα υποχρεωτικό. Το email έρχεται από την παράμετρο ?email=. -->
+<body>
+<header th:replace="~{fragments/layout :: header('verify')}"></header>
+
+<main id="main" class="auth-layout">
+    <div class="auth">
+        <h1>Επιβεβαίωση email</h1>
+        <p>Γράψτε τον εξαψήφιο κωδικό που στείλαμε στο email σας. Ο κωδικός λήγει σε λίγα λεπτά.</p>
+
+        <div th:replace="~{fragments/layout :: flash}"></div>
+
+        <div class="panel">
+            <form class="form" th:action="@{/verify}" method="post">
+                <div class="field">
+                    <label for="email">Email</label>
+                    <input type="email" id="email" name="email" required autocomplete="email"
+                           th:value="${param.email}">
+                </div>
+                <div class="field">
+                    <label for="code">Κωδικός επιβεβαίωσης</label>
+                    <span class="hint">Έξι ψηφία.</span>
+                    <input class="code" type="text" id="code" name="code" required inputmode="numeric"
+                           pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+                </div>
+                <div class="actions">
+                    <button type="submit" class="button">Επιβεβαίωση</button>
+                </div>
+            </form>
+        </div>
+
+        <form th:action="@{/verify/resend}" method="post">
+            <input type="hidden" name="email" th:value="${param.email}">
+            <p>Δεν ήρθε το email; Ελέγξτε τα ανεπιθύμητα ή
+                <button type="submit" class="button button--quiet">Αποστολή νέου κωδικού</button>
+            </p>
+        </form>
+    </div>
+
+    <div class="auth__city">
+        <div th:replace="~{fragments/layout :: city('ambient')}"></div>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<th:block th:replace="~{fragments/layout :: city-scripts}"></th:block>
+</body>
+</html>

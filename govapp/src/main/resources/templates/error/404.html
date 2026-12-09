@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Η σελίδα δεν βρέθηκε')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('')}"></header>
+<main id="main">
+    <h1>Η σελίδα δεν βρέθηκε</h1>
+    <p th:text="${reason ?: errorMessage ?: 'Ελέγξτε τη διεύθυνση ή επιστρέψτε στην αρχική σελίδα.'}">Δεν βρέθηκε.</p>
+    <div class="actions">
+        <a class="button" th:href="@{/catalog}">Αρχική σελίδα</a>
+    </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

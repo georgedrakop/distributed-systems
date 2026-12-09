@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Υπηρεσίες'})}"></head>
+<!-- CatalogMvcController.listCatalog → GET /catalog
+     Model: types (List<ApplicationType>), pageTitle -->
+<body>
+<header th:replace="~{fragments/layout :: header('catalog')}"></header>
+
+<main id="main">
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <section class="hero">
+        <div class="hero__text">
+            <h1>Ο Δήμος σας, χωρίς ουρά στο γκισέ</h1>
+            <p>Κάντε αίτηση για βεβαιώσεις και άδειες, κλείστε ραντεβού και αναφέρετε προβλήματα στη γειτονιά σας. Κάθε αίτημα παίρνει αριθμό πρωτοκόλλου που παρακολουθείτε από εδώ.</p>
+            <div class="actions" sec:authorize="!isAuthenticated()">
+                <a class="button" th:href="@{/register}">Δημιουργία λογαριασμού</a>
+                <a class="button button--quiet" th:href="@{/login}">Σύνδεση</a>
+            </div>
+            <div class="actions" sec:authorize="hasRole('CITIZEN')">
+                <a class="button" th:href="@{/requests}">Τα αιτήματά μου</a>
+                <a class="button button--quiet" th:href="@{/reports}">Αναφορά προβλήματος</a>
+            </div>
+        </div>
+
+        <div class="hero__city">
+            <div th:replace="~{fragments/layout :: city('interactive')}" class="city" data-city="interactive">
+                <div class="city__stage"></div>
+                <div class="city__label" hidden></div>
+            </div>
+            <p class="city__caption">Κάθε κτίριο είναι ένα τμήμα του Δήμου. Πατήστε ένα για να δείτε τις υπηρεσίες του.</p>
+        </div>
+    </section>
+
+    <section id="services" class="services" aria-labelledby="services-title">
+        <div class="services__head">
+            <h2 id="services-title">Υπηρεσίες</h2>
+            <p id="catalog-status" class="services__status" aria-live="polite">Όλες οι υπηρεσίες</p>
+        </div>
+        <!-- Τα κουμπιά τμημάτων τα φτιάχνει το city3d.js από τον κατάλογο -->
+        <div class="chips" role="group" aria-label="Φίλτρο ανά τμήμα" hidden></div>
+
+        <ul class="catalog" th:unless="${#lists.isEmpty(types)}">
+            <li th:each="t : ${types}"
+                th:data-department-id="${t.department != null ? t.department.id : 'none'}"
+                th:data-department-name="${t.department != null ? t.department.name : 'Χωρίς τμήμα'}"
+                data-department-id="1" data-department-name="Δημοτολόγιο">
+                <a th:href="@{/catalog/{id}(id=${t.id})}" href="#">
+                    <span class="catalog__name" th:text="${t.name}">Βεβαίωση μόνιμης κατοικίας</span>
+                    <span class="catalog__desc" th:text="${t.description}">Πιστοποιεί τη διεύθυνση κατοικίας σας για χρήση σε δημόσιες υπηρεσίες.</span>
+                    <span class="catalog__meta">
+                        <span th:if="${t.department != null}" th:text="${t.department.name}">Δημοτολόγιο</span><br>
+                        <span th:text="'Διεκπεραίωση σε ' + ${t.deadlineDays} + ' ημέρες'">Διεκπεραίωση σε 5 ημέρες</span>
+                    </span>
+                </a>
+            </li>
+            <!-- Παραδείγματα για προβολή του αρχείου χωρίς server· αφαιρούνται από το Thymeleaf -->
+            <li th:remove="all" data-department-id="2" data-department-name="Πολεοδομία">
+                <a href="#"><span class="catalog__name">Άδεια κατάληψης κοινόχρηστου χώρου</span>
+                    <span class="catalog__desc">Για τραπεζοκαθίσματα, σκαλωσιές ή προσωρινή χρήση πεζοδρομίου.</span>
+                    <span class="catalog__meta">Πολεοδομία<br>Διεκπεραίωση σε 20 ημέρες</span></a>
+            </li>
+            <li th:remove="all" data-department-id="3" data-department-name="Κοινωνική Πολιτική">
+                <a href="#"><span class="catalog__name">Εγγραφή σε δημοτικό παιδικό σταθμό</span>
+                    <span class="catalog__desc">Αίτηση για τη νέα σχολική χρονιά, με μοριοδότηση βάσει εισοδήματος.</span>
+                    <span class="catalog__meta">Κοινωνική Πολιτική<br>Διεκπεραίωση σε 15 ημέρες</span></a>
+            </li>
+            <li th:remove="all" data-department-id="1" data-department-name="Δημοτολόγιο">
+                <a href="#"><span class="catalog__name">Πιστοποιητικό οικογενειακής κατάστασης</span>
+                    <span class="catalog__desc">Για χρήση σε τράπεζες, εφορία και σχολεία.</span>
+                    <span class="catalog__meta">Δημοτολόγιο<br>Διεκπεραίωση σε 3 ημέρες</span></a>
+            </li>
+            <li th:remove="all" data-department-id="4" data-department-name="Καθαριότητα">
+                <a href="#"><span class="catalog__name">Αποκομιδή ογκωδών αντικειμένων</span>
+                    <span class="catalog__desc">Ραντεβού για παραλαβή επίπλων και ηλεκτρικών συσκευών από το πεζοδρόμιο.</span>
+                    <span class="catalog__meta">Καθαριότητα<br>Διεκπεραίωση σε 7 ημέρες</span></a>
+            </li>
+            <li th:remove="all" data-department-id="2" data-department-name="Πολεοδομία">
+                <a href="#"><span class="catalog__name">Βεβαίωση χρήσης γης</span>
+                    <span class="catalog__desc">Ποιες χρήσεις επιτρέπονται σε ένα οικόπεδο σύμφωνα με το ρυμοτομικό.</span>
+                    <span class="catalog__meta">Πολεοδομία<br>Διεκπεραίωση σε 10 ημέρες</span></a>
+            </li>
+            <li th:remove="all" data-department-id="5" data-department-name="Πρασίνου">
+                <a href="#"><span class="catalog__name">Κλάδεμα δέντρου σε πεζοδρόμιο</span>
+                    <span class="catalog__desc">Αίτημα για κλάδεμα ή αντικατάσταση δέντρου μπροστά από την κατοικία σας.</span>
+                    <span class="catalog__meta">Πρασίνου<br>Διεκπεραίωση σε 30 ημέρες</span></a>
+            </li>
+        </ul>
+
+        <div class="empty" th:if="${#lists.isEmpty(types)}">
+            <p>Δεν υπάρχουν ενεργές υπηρεσίες αυτή τη στιγμή. Ο διαχειριστής του Δήμου τις ενεργοποιεί από τη σελίδα διαχείρισης.</p>
+        </div>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<th:block th:replace="~{fragments/layout :: city-scripts}"></th:block>
+</body>
+</html>

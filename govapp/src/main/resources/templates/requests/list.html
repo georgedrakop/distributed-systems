@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Τα αιτήματά μου'})}"></head>
+<!-- RequestMvcController.myRequests → GET /requests[?typeId=..]   και   submitRequest → POST /requests
+     Model:
+       applications   List<Application>        τα αιτήματα του πολίτη
+       activeTypes    List<ApplicationType>    για την επιλογή υπηρεσίας
+       submitForm     SubmitRequestForm        (applicationTypeId, description, idempotencyKey)
+       selectedType   ApplicationType | null   η υπηρεσία που διάλεξε ο πολίτης (?typeId=)       [προσθήκη, βλ. ΟΔΗΓΙΕΣ]
+       requirements   List<DocumentRequirement> | null  τα δικαιολογητικά της selectedType     [προσθήκη, βλ. ΟΔΗΓΙΕΣ]
+     Αν ο controller δεν στέλνει requirements, εμφανίζεται απλή φόρμα χωρίς αρχεία. -->
+<body>
+<header th:replace="~{fragments/layout :: header('requests')}"></header>
+
+<main id="main">
+    <div class="page-head page-head--action">
+        <div>
+            <h1>Τα αιτήματά μου</h1>
+            <p>Κάθε αίτημα έχει αριθμό πρωτοκόλλου. Ανοίξτε το για να δείτε σχόλια του Δήμου ή να προσθέσετε δικαιολογητικά.</p>
+        </div>
+        <a class="button" href="#new">Νέο αίτημα</a>
+    </div>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <div class="table-wrap" th:unless="${#lists.isEmpty(applications)}">
+        <table>
+            <caption class="visually-hidden">Τα αιτήματά μου</caption>
+            <thead>
+            <tr>
+                <th scope="col">Αρ. πρωτοκόλλου</th>
+                <th scope="col">Υπηρεσία</th>
+                <th scope="col">Υποβλήθηκε</th>
+                <th scope="col">Κατάσταση</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="a : ${applications}">
+                <td><a class="protocol" th:href="@{/requests/{id}(id=${a.id})}" href="#"
+                       th:text="${a.protocolnumber}">MCG-2026-000147</a></td>
+                <td th:text="${a.applicationtype.name}">Βεβαίωση μόνιμης κατοικίας</td>
+                <td class="num" th:text="${#temporals.format(a.submittedAt.atZone(zone), 'dd/MM/yyyy')}">07/12/2026</td>
+                <td>
+                    <span th:replace="~{fragments/status :: badge(${a.status})}" class="status status--PENDING">Σε εξέλιξη</span>
+                    <span class="flag-overdue" th:if="${a.overdue and a.status.name() == 'PENDING'}"><br>Εκπρόθεσμο</span>
+                </td>
+            </tr>
+            <tr th:remove="all">
+                <td><a class="protocol" href="#">MCG-2026-000098</a></td>
+                <td>Πιστοποιητικό οικογενειακής κατάστασης</td>
+                <td class="num">18/11/2026</td>
+                <td><span class="status status--APPROVED">Εγκρίθηκε</span></td>
+            </tr>
+            <tr th:remove="all">
+                <td><a class="protocol" href="#">MCG-2026-000061</a></td>
+                <td>Άδεια κατάληψης κοινόχρηστου χώρου</td>
+                <td class="num">02/11/2026</td>
+                <td><span class="status status--REJECTED">Απορρίφθηκε</span></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="empty" th:if="${#lists.isEmpty(applications)}">
+        <p>Δεν έχετε υποβάλει ακόμα αίτημα. Ξεκινήστε από τη φόρμα παρακάτω.</p>
+    </div>
+
+    <!-- ===================== Νέο αίτημα ===================== -->
+    <section id="new" class="section section--form" aria-labelledby="new-title">
+        <h2 id="new-title">Νέο αίτημα</h2>
+
+        <!-- Α. Με δικαιολογητικά (ο controller στέλνει requirements): δύο βήματα -->
+        <ol class="steps" th:if="${requirements != null or selectedType != null}">
+            <li class="steps__item">
+                <h3>Υπηρεσία</h3>
+                <form class="form form--inline" th:action="@{/requests#new}" method="get">
+                    <div class="field">
+                        <label for="typeId">Ποια υπηρεσία χρειάζεστε</label>
+                        <select id="typeId" name="typeId" required>
+                            <option value="">Επιλέξτε υπηρεσία</option>
+                            <option th:each="t : ${activeTypes}" th:value="${t.id}" th:text="${t.name}"
+                                    th:selected="${selectedType != null and t.id == selectedType.id}" selected>Βεβαίωση μόνιμης κατοικίας</option>
+                            <option th:remove="all">Βεβαίωση χρήσης γης</option>
+                        </select>
+                    </div>
+                    <button type="submit" class="button button--quiet">Συνέχεια</button>
+                </form>
+            </li>
+
+            <li class="steps__item" th:if="${selectedType != null}">
+                <h3>Στοιχεία και δικαιολογητικά</h3>
+                <form class="form" th:action="@{/requests}" th:object="${submitForm}"
+                      method="post" enctype="multipart/form-data" novalidate>
+                    <input type="hidden" name="applicationTypeId" th:value="${selectedType.id}">
+                    <!-- A2: το ίδιο κλειδί σε διπλό πάτημα ή ανανέωση, άρα όχι δεύτερο αίτημα -->
+                    <input type="hidden" name="idempotencyKey" th:value="${submitForm.idempotencyKey}">
+
+                    <div class="field" th:classappend="${#fields.hasErrors('description')} ? 'field--invalid'">
+                        <label for="description">Περιγραφή</label>
+                        <span class="hint">Ό,τι χρειάζεται να ξέρει ο υπάλληλος. Έως 2000 χαρακτήρες.</span>
+                        <span class="error" th:if="${#fields.hasErrors('description')}" th:errors="*{description}">Σφάλμα</span>
+                        <textarea id="description" name="description" maxlength="2000"
+                                  th:text="${submitForm.description}"></textarea>
+                    </div>
+
+                    <fieldset th:unless="${#lists.isEmpty(requirements)}">
+                        <legend>Δικαιολογητικά</legend>
+                        <p class="hint">PDF, JPEG ή PNG, έως 5 MB το καθένα.</p>
+                        <div class="field" th:each="r, it : ${requirements}">
+                            <label th:for="'file-' + ${it.index}">
+                                <span th:text="${r.name}">Αντίγραφο ταυτότητας</span>
+                                <span class="optional" th:unless="${r.mandatory}">(προαιρετικό)</span>
+                            </label>
+                            <span class="hint" th:if="${r.instructions}" th:text="${r.instructions}">Και οι δύο όψεις σε ένα αρχείο.</span>
+                            <input type="hidden" name="documentTypes" th:value="${r.name}">
+                            <input type="file" name="files" th:id="'file-' + ${it.index}"
+                                   accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+                        </div>
+                        <div class="field" th:remove="all">
+                            <label>Λογαριασμός ΔΕΚΟ</label>
+                            <input type="file">
+                        </div>
+                    </fieldset>
+
+                    <div class="actions">
+                        <button type="submit" class="button">Υποβολή αιτήματος</button>
+                    </div>
+                </form>
+            </li>
+        </ol>
+
+        <!-- Β. Χωρίς requirements από τον controller: μία φόρμα χωρίς αρχεία -->
+        <form class="form" th:unless="${requirements != null or selectedType != null}"
+              th:action="@{/requests}" th:object="${submitForm}" method="post"
+              enctype="multipart/form-data" novalidate>
+            <input type="hidden" name="idempotencyKey" th:value="${submitForm.idempotencyKey}">
+            <div class="field" th:classappend="${#fields.hasErrors('applicationTypeId')} ? 'field--invalid'">
+                <label for="applicationTypeId">Υπηρεσία</label>
+                <span class="error" th:if="${#fields.hasErrors('applicationTypeId')}" th:errors="*{applicationTypeId}">Σφάλμα</span>
+                <select id="applicationTypeId" name="applicationTypeId">
+                    <option value="">Επιλέξτε υπηρεσία</option>
+                    <option th:each="t : ${activeTypes}" th:value="${t.id}" th:text="${t.name}"
+                            th:selected="${t.id == submitForm.applicationTypeId}">Βεβαίωση μόνιμης κατοικίας</option>
+                </select>
+            </div>
+            <div class="field" th:classappend="${#fields.hasErrors('description')} ? 'field--invalid'">
+                <label for="description-simple">Περιγραφή</label>
+                <span class="error" th:if="${#fields.hasErrors('description')}" th:errors="*{description}">Σφάλμα</span>
+                <textarea id="description-simple" name="description" maxlength="2000"
+                          th:text="${submitForm.description}"></textarea>
+            </div>
+            <p class="hint">Τα δικαιολογητικά τα ανεβάζετε από τη σελίδα του αιτήματος, αφού υποβληθεί.</p>
+            <div class="actions">
+                <button type="submit" class="button">Υποβολή αιτήματος</button>
+            </div>
+        </form>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

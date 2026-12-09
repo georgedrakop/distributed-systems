@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
+<body>
+
+<!-- <head>: κάθε σελίδα δίνει τον τίτλο της, συνήθως ${pageTitle} από τον controller -->
+<head th:fragment="head(title)">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:text="${title != null ? title + ' | MyCityGov' : 'MyCityGov'}">MyCityGov</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@400;500;600;700;750&display=swap" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+
+<!-- Κεφαλίδα: το μενού αλλάζει ανά ρόλο. active = ποιο στοιχείο είναι η τρέχουσα σελίδα -->
+<header th:fragment="header(active)" class="site-header">
+    <a class="skip-link" href="#main">Μετάβαση στο περιεχόμενο</a>
+    <div class="site-header__inner">
+        <a class="brand" th:href="@{/catalog}">
+            <span class="brand__name">MyCityGov</span>
+            <span class="brand__sub">Ηλεκτρονικές υπηρεσίες του Δήμου</span>
+        </a>
+
+        <nav class="site-nav" aria-label="Κύριο μενού">
+            <th:block sec:authorize="!hasAnyRole('EMPLOYEE','ADMIN')">
+                <a th:href="@{/catalog}" th:attr="aria-current=${active == 'catalog'} ? 'page' : null">Υπηρεσίες</a>
+            </th:block>
+
+            <th:block sec:authorize="hasRole('CITIZEN')">
+                <a th:href="@{/requests}"
+                   th:attr="aria-current=${active == 'requests'} ? 'page' : null">Τα αιτήματά μου</a>
+                <a th:href="@{/appointments}"
+                   th:attr="aria-current=${active == 'appointments'} ? 'page' : null">Ραντεβού</a>
+                <a th:href="@{/reports}"
+                   th:attr="aria-current=${active == 'reports'} ? 'page' : null">Αναφορές</a>
+            </th:block>
+
+            <th:block sec:authorize="hasRole('EMPLOYEE')">
+                <a th:href="@{/requests/department}"
+                   th:attr="aria-current=${active == 'staff-requests'} ? 'page' : null">Αιτήματα</a>
+                <a th:href="@{/appointments/department}"
+                   th:attr="aria-current=${active == 'staff-appointments'} ? 'page' : null">Ραντεβού</a>
+                <a th:href="@{/reports/department}"
+                   th:attr="aria-current=${active == 'staff-reports'} ? 'page' : null">Αναφορές</a>
+            </th:block>
+
+            <th:block sec:authorize="hasRole('ADMIN')">
+                <a th:href="@{/admin}"
+                   th:attr="aria-current=${active == 'admin'} ? 'page' : null">Διαχείριση</a>
+                <a th:href="@{/catalog}"
+                   th:attr="aria-current=${active == 'catalog'} ? 'page' : null">Κατάλογος υπηρεσιών</a>
+            </th:block>
+        </nav>
+
+        <div class="account" sec:authorize="isAuthenticated()">
+            <span class="account__user"><span class="visually-hidden">Συνδεδεμένος ως </span><strong sec:authentication="name">user</strong></span>
+            <form th:action="@{/logout}" method="post">
+                <button type="submit" class="button button--quiet">Αποσύνδεση</button>
+            </form>
+        </div>
+        <div class="account" sec:authorize="!isAuthenticated()">
+            <a class="button button--quiet" th:href="@{/login}">Σύνδεση</a>
+        </div>
+    </div>
+</header>
+
+<!-- Μηνύματα: successMessage / infoMessage / errorMessage, όπως τα στέλνουν οι controllers
+     (είτε στο Model είτε ως flash attribute μετά από redirect) -->
+<div th:fragment="flash">
+    <div class="notice notice--success" role="status" th:if="${successMessage}">
+        <p th:text="${successMessage}">Ολοκληρώθηκε.</p>
+    </div>
+    <div class="notice" role="status" th:if="${infoMessage}">
+        <p th:text="${infoMessage}">Ενημέρωση.</p>
+    </div>
+    <div class="notice notice--error" role="alert" th:if="${errorMessage}">
+        <p th:text="${errorMessage}">Κάτι δεν πήγε καλά.</p>
+    </div>
+</div>
+
+<!-- 3D μακέτα: mode = 'interactive' (αρχική) ή 'ambient' (σύνδεση/εγγραφή) -->
+<div th:fragment="city(mode)" class="city" th:attr="data-city=${mode}">
+    <div class="city__stage" role="img"
+         aria-label="Μακέτα της πόλης. Στο κέντρο το Δημαρχείο, γύρω του ένα κτίριο για κάθε τμήμα του Δήμου."></div>
+    <div class="city__label" aria-hidden="true" hidden></div>
+</div>
+
+<!-- Three.js: φορτώνεται μόνο στις σελίδες με μακέτα -->
+<th:block th:fragment="city-scripts">
+    <script type="importmap">
+        { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
+    </script>
+    <script type="module" th:src="@{/js/city3d.js}"></script>
+</th:block>
+
+<footer th:fragment="footer" class="site-footer">
+    <div class="site-footer__inner">
+        MyCityGov, εργασία για το μάθημα Κατανεμημένα Συστήματα, Χαροκόπειο Πανεπιστήμιο.
+    </div>
+</footer>
+
+</body>
+</html>

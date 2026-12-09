@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Τα ραντεβού μου'})}"></head>
+<!-- AppointmentMvcController.myAppointments → GET /appointments[?departmentId=..&date=..]
+     bookAppointment → POST /appointments/book (departmentId, date, startTime, applicationId)
+     cancelByCitizen → POST /appointments/{id}/cancel
+     Model:
+       appointments          List<Appointment>
+       bookForm              BookAppointmentForm (departmentId, date, startTime, applicationId)
+       selectedDepartmentId  Long | null
+       selectedDate          LocalDate | null
+       availableSlots        List<Slot> | null   (μόνο όταν έχουν δοθεί τμήμα και ημέρα)
+       departments           List<Department>             [προσθήκη, βλ. ΟΔΗΓΙΕΣ]
+       applications          List<Application> | null     εκκρεμή αιτήματα για σύνδεση   [προαιρετική προσθήκη] -->
+<body>
+<header th:replace="~{fragments/layout :: header('appointments')}"></header>
+
+<main id="main">
+    <div class="page-head page-head--action">
+        <div>
+            <h1>Τα ραντεβού μου</h1>
+            <p>Κλείστε ραντεβού με ένα τμήμα του Δήμου, για παράδειγμα για να παραδώσετε πρωτότυπα έγγραφα.</p>
+        </div>
+        <a class="button" href="#book">Κλείσιμο ραντεβού</a>
+    </div>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <div class="table-wrap" th:unless="${#lists.isEmpty(appointments)}">
+        <table>
+            <caption class="visually-hidden">Τα ραντεβού μου</caption>
+            <thead>
+            <tr>
+                <th scope="col">Ημερομηνία</th>
+                <th scope="col">Ώρα</th>
+                <th scope="col">Τμήμα</th>
+                <th scope="col">Σχετικό αίτημα</th>
+                <th scope="col">Κατάσταση</th>
+                <th scope="col"><span class="visually-hidden">Ενέργειες</span></th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="ap : ${appointments}">
+                <td class="num" th:text="${#temporals.format(ap.date, 'dd/MM/yyyy')}">14/12/2026</td>
+                <td class="num" th:text="${#temporals.format(ap.startTime, 'HH:mm')} + '–' + ${#temporals.format(ap.endTime, 'HH:mm')}">10:30–10:45</td>
+                <td th:text="${ap.department.name}">Δημοτολόγιο</td>
+                <td>
+                    <a th:if="${ap.application != null}" class="protocol"
+                       th:href="@{/requests/{id}(id=${ap.application.id})}"
+                       th:text="${ap.application.protocolnumber}" href="#">MCG-2026-000147</a>
+                    <span th:if="${ap.application == null}" th:remove="tag">-</span>
+                </td>
+                <td>
+                    <span th:replace="~{fragments/status :: badge(${ap.status})}" class="status status--SCHEDULED">Προγραμματισμένο</span>
+                    <span class="when" th:if="${ap.cancelReason}" th:text="${ap.cancelReason}">Λόγος ακύρωσης</span>
+                </td>
+                <td class="row-actions">
+                    <form th:if="${ap.status.name() == 'SCHEDULED'}" method="post"
+                          th:action="@{/appointments/{id}/cancel(id=${ap.id})}">
+                        <button type="submit" class="button button--quiet button--small">Ακύρωση ραντεβού</button>
+                    </form>
+                </td>
+            </tr>
+            <tr th:remove="all">
+                <td class="num">02/12/2026</td><td class="num">09:00–09:15</td><td>Πολεοδομία</td><td>-</td>
+                <td><span class="status status--COMPLETED">Ολοκληρώθηκε</span></td><td></td>
+            </tr>
+            <tr th:remove="all">
+                <td class="num">25/11/2026</td><td class="num">12:00–12:15</td><td>Δημοτολόγιο</td><td>-</td>
+                <td><span class="status status--CANCELLED">Ακυρώθηκε</span></td><td></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="empty" th:if="${#lists.isEmpty(appointments)}">
+        <p>Δεν έχετε κλείσει ραντεβού.</p>
+    </div>
+
+    <!-- ===================== Κλείσιμο ραντεβού ===================== -->
+    <section id="book" class="section section--form" aria-labelledby="book-title">
+        <h2 id="book-title">Κλείσιμο ραντεβού</h2>
+
+        <ol class="steps">
+            <li class="steps__item">
+                <h3>Τμήμα και ημέρα</h3>
+                <form class="form form--inline" th:action="@{/appointments#book}" method="get" th:if="${departments != null}">
+                    <div class="field">
+                        <label for="departmentId">Τμήμα</label>
+                        <select id="departmentId" name="departmentId" required>
+                            <option value="">Επιλέξτε τμήμα</option>
+                            <option th:each="d : ${departments}" th:value="${d.id}" th:text="${d.name}"
+                                    th:selected="${d.id == selectedDepartmentId}" selected>Δημοτολόγιο</option>
+                            <option th:remove="all">Πολεοδομία</option>
+                        </select>
+                    </div>
+                    <div class="field">
+                        <label for="date">Ημέρα</label>
+                        <input type="date" id="date" name="date" required
+                               th:value="${selectedDate}" th:min="${#temporals.createToday()}" value="2026-12-14">
+                    </div>
+                    <button type="submit" class="button button--quiet">Εμφάνιση ελεύθερων ωρών</button>
+                </form>
+                <p th:if="${departments == null}">Η λίστα τμημάτων δεν είναι διαθέσιμη αυτή τη στιγμή.</p>
+            </li>
+
+            <li class="steps__item" th:if="${availableSlots != null}">
+                <h3>Ώρα</h3>
+                <form th:action="@{/appointments/book}" th:object="${bookForm}" method="post"
+                      th:unless="${#lists.isEmpty(availableSlots)}" novalidate>
+                    <input type="hidden" name="departmentId" th:value="${selectedDepartmentId}">
+                    <input type="hidden" name="date" th:value="${selectedDate}">
+
+                    <fieldset class="field" th:classappend="${#fields.hasErrors('startTime')} ? 'field--invalid'">
+                        <legend th:text="'Ελεύθερες ώρες, ' + ${#temporals.format(selectedDate, 'dd/MM/yyyy')}">Ελεύθερες ώρες, 14/12/2026</legend>
+                        <span class="error" th:if="${#fields.hasErrors('startTime')}" th:errors="*{startTime}">Σφάλμα</span>
+                        <div class="slots">
+                            <label class="slot" th:each="s, it : ${availableSlots}">
+                                <input type="radio" name="startTime" required
+                                       th:value="${#temporals.format(s.startTime, 'HH:mm')}" th:checked="${it.first}" checked>
+                                <span th:text="${#temporals.format(s.startTime, 'HH:mm')}">09:00</span>
+                            </label>
+                            <label class="slot" th:remove="all"><input type="radio" name="startTime"><span>09:15</span></label>
+                            <label class="slot" th:remove="all"><input type="radio" name="startTime"><span>09:30</span></label>
+                            <label class="slot" th:remove="all"><input type="radio" name="startTime"><span>10:15</span></label>
+                            <label class="slot" th:remove="all"><input type="radio" name="startTime"><span>10:30</span></label>
+                            <label class="slot" th:remove="all"><input type="radio" name="startTime"><span>11:45</span></label>
+                            <label class="slot" th:remove="all"><input type="radio" name="startTime"><span>12:00</span></label>
+                        </div>
+                    </fieldset>
+
+                    <div class="field" th:if="${applications != null and not #lists.isEmpty(applications)}">
+                        <label for="applicationId">Σχετικό αίτημα</label>
+                        <span class="hint">Προαιρετικό. Ο υπάλληλος θα έχει μπροστά του το αίτημα όταν έρθετε.</span>
+                        <select id="applicationId" name="applicationId">
+                            <option value="">Κανένα</option>
+                            <option th:each="a : ${applications}" th:value="${a.id}"
+                                    th:text="${a.protocolnumber} + ', ' + ${a.applicationtype.name}">MCG-2026-000147, Βεβαίωση μόνιμης κατοικίας</option>
+                        </select>
+                    </div>
+
+                    <div class="actions">
+                        <button type="submit" class="button">Κλείσιμο ραντεβού</button>
+                    </div>
+                </form>
+
+                <p th:if="${#lists.isEmpty(availableSlots)}">Δεν υπάρχουν ελεύθερες ώρες αυτή την ημέρα. Το τμήμα μπορεί να είναι κλειστό ή να έχουν κλειστεί όλα τα ραντεβού. Δοκιμάστε άλλη ημέρα.</p>
+            </li>
+        </ol>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

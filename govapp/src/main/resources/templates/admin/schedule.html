@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Ωράριο ' + ${department.name})}"></head>
+<!-- Model:
+     department  Department
+     rows        7 γραμμές, μία ανά ημέρα: dayOfWeek (DayOfWeek), label ("Δευτέρα"), open (boolean),
+                 openTime, closeTime (LocalTime), slotMinutes (int)
+     POST /admin/departments/{id}/schedule
+        entries[i].dayOfWeek, entries[i].open, entries[i].openTime, entries[i].closeTime, entries[i].slotMinutes -->
+<body>
+<header th:replace="~{fragments/layout :: header('admin-departments')}"></header>
+
+<main id="main">
+    <a class="back" th:href="@{/admin/departments}" href="#">Τμήματα και ωράρια</a>
+
+    <div class="page-head">
+        <h1 th:text="'Ωράριο ραντεβού, ' + ${department.name}">Ωράριο ραντεβού, Δημοτολόγιο</h1>
+        <p>Οι πολίτες βλέπουν ελεύθερες ώρες μόνο τις ημέρες που είναι ανοιχτές. Η διάρκεια ορίζει κάθε πόσα λεπτά ξεκινά ραντεβού.</p>
+    </div>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <form th:action="@{/admin/departments/{id}/schedule(id=${department.id})}" method="post">
+        <div class="table-wrap">
+            <table class="schedule">
+                <caption class="visually-hidden">Εβδομαδιαίο ωράριο</caption>
+                <thead>
+                <tr>
+                    <th scope="col">Ημέρα</th>
+                    <th scope="col">Ανοιχτό</th>
+                    <th scope="col">Από</th>
+                    <th scope="col">Έως</th>
+                    <th scope="col">Διάρκεια ραντεβού</th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:each="row, it : ${rows}">
+                    <th scope="row" th:text="${row.label}">Δευτέρα</th>
+                    <td>
+                        <input type="hidden" th:name="|entries[${it.index}].dayOfWeek|" th:value="${row.dayOfWeek}">
+                        <input type="checkbox" th:name="|entries[${it.index}].open|" value="true"
+                               th:checked="${row.open}" th:id="|open-${it.index}|" checked
+                               th:attr="aria-label=${row.label} + ' ανοιχτό'">
+                    </td>
+                    <td><input type="time" th:name="|entries[${it.index}].openTime|" th:value="${row.openTime}" value="08:30"
+                               th:attr="aria-label='Ώρα έναρξης ' + ${row.label}"></td>
+                    <td><input type="time" th:name="|entries[${it.index}].closeTime|" th:value="${row.closeTime}" value="14:30"
+                               th:attr="aria-label='Ώρα λήξης ' + ${row.label}"></td>
+                    <td>
+                        <select th:name="|entries[${it.index}].slotMinutes|" th:attr="aria-label='Διάρκεια ' + ${row.label}">
+                            <option th:each="m : ${ {10, 15, 20, 30, 45, 60} }" th:value="${m}" th:text="${m} + ' λεπτά'"
+                                    th:selected="${m == row.slotMinutes}">15 λεπτά</option>
+                        </select>
+                    </td>
+                </tr>
+                <tr th:remove="all"><th scope="row">Τρίτη</th><td><input type="checkbox" checked></td><td><input type="time" value="08:30"></td><td><input type="time" value="14:30"></td><td><select><option>15 λεπτά</option></select></td></tr>
+                <tr th:remove="all"><th scope="row">Τετάρτη</th><td><input type="checkbox" checked></td><td><input type="time" value="08:30"></td><td><input type="time" value="14:30"></td><td><select><option>15 λεπτά</option></select></td></tr>
+                <tr th:remove="all"><th scope="row">Πέμπτη</th><td><input type="checkbox" checked></td><td><input type="time" value="08:30"></td><td><input type="time" value="18:00"></td><td><select><option>15 λεπτά</option></select></td></tr>
+                <tr th:remove="all"><th scope="row">Παρασκευή</th><td><input type="checkbox" checked></td><td><input type="time" value="08:30"></td><td><input type="time" value="14:30"></td><td><select><option>15 λεπτά</option></select></td></tr>
+                <tr th:remove="all" class="is-muted"><th scope="row">Σάββατο</th><td><input type="checkbox"></td><td><input type="time"></td><td><input type="time"></td><td><select><option>15 λεπτά</option></select></td></tr>
+                <tr th:remove="all" class="is-muted"><th scope="row">Κυριακή</th><td><input type="checkbox"></td><td><input type="time"></td><td><input type="time"></td><td><select><option>15 λεπτά</option></select></td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="actions">
+            <button type="submit" class="button">Αποθήκευση ωραρίου</button>
+            <a class="button button--quiet" th:href="@{/admin/departments}" href="#">Ακύρωση</a>
+        </div>
+    </form>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

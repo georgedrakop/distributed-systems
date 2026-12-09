@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Αναφορές προβλημάτων'})}"></head>
+<!-- ReportMvcController.myReports → GET /reports   και   submitReport → POST /reports (multipart, + photo)
+     Model:
+       reports      List<ProblemReport>
+       reportForm   CreateReportForm (departmentId, title, description, location)
+       departments  List<Department>      [προσθήκη, βλ. ΟΔΗΓΙΕΣ] -->
+<body>
+<header th:replace="~{fragments/layout :: header('reports')}"></header>
+
+<main id="main">
+    <div class="page-head page-head--action">
+        <div>
+            <h1>Αναφορές προβλημάτων</h1>
+            <p>Λακκούβες, σβηστά φώτα, σπασμένα παγκάκια, κάδοι που δεν αδειάζουν. Ενημερώστε το αρμόδιο τμήμα με μια φωτογραφία.</p>
+        </div>
+        <a class="button" href="#new">Νέα αναφορά</a>
+    </div>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <div class="table-wrap" th:unless="${#lists.isEmpty(reports)}">
+        <table>
+            <caption class="visually-hidden">Οι αναφορές μου</caption>
+            <thead>
+            <tr>
+                <th scope="col">Πρόβλημα</th>
+                <th scope="col">Τοποθεσία</th>
+                <th scope="col">Τμήμα</th>
+                <th scope="col">Υποβλήθηκε</th>
+                <th scope="col">Κατάσταση</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr th:each="r : ${reports}">
+                <td><a th:href="@{/reports/{id}(id=${r.id})}" th:text="${r.title}" href="#">Σβηστός φανοστάτης</a></td>
+                <td th:text="${r.location}">Ελ. Βενιζέλου 70, μπροστά στο περίπτερο</td>
+                <td th:text="${r.department.name}">Ηλεκτροφωτισμός</td>
+                <td class="num" th:text="${#temporals.format(r.createdAt.atZone(zone), 'dd/MM/yyyy')}">05/12/2026</td>
+                <td><span th:replace="~{fragments/status :: badge(${r.problemstatus})}" class="status status--SUBMITTED">Υποβλήθηκε</span></td>
+            </tr>
+            <tr th:remove="all">
+                <td><a href="#">Λακκούβα στο οδόστρωμα</a></td>
+                <td>Θησέως 12</td>
+                <td>Τεχνικές Υπηρεσίες</td>
+                <td class="num">21/11/2026</td>
+                <td><span class="status status--RESOLVED">Επιλύθηκε</span></td>
+            </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="empty" th:if="${#lists.isEmpty(reports)}">
+        <p>Δεν έχετε κάνει αναφορά.</p>
+    </div>
+
+    <!-- ===================== Νέα αναφορά ===================== -->
+    <section id="new" class="section section--form" aria-labelledby="new-title">
+        <h2 id="new-title">Νέα αναφορά</h2>
+        <p>Περιγράψτε τι είδατε και πού. Μια φωτογραφία βοηθά το συνεργείο να έρθει προετοιμασμένο.</p>
+
+        <form class="form" th:action="@{/reports}" th:object="${reportForm}"
+              method="post" enctype="multipart/form-data" novalidate>
+
+            <div class="field" th:classappend="${#fields.hasErrors('title')} ? 'field--invalid'">
+                <label for="title">Τι πρόβλημα υπάρχει</label>
+                <span class="hint">Με λίγα λόγια, για παράδειγμα «Σβηστός φανοστάτης».</span>
+                <span class="error" th:if="${#fields.hasErrors('title')}" th:errors="*{title}">Σφάλμα</span>
+                <input type="text" id="title" name="title" maxlength="200" th:value="${reportForm.title}">
+            </div>
+
+            <div class="field" th:classappend="${#fields.hasErrors('location')} ? 'field--invalid'">
+                <label for="location">Πού βρίσκεται</label>
+                <span class="hint">Οδός και αριθμός ή ένα σημείο αναφοράς.</span>
+                <span class="error" th:if="${#fields.hasErrors('location')}" th:errors="*{location}">Σφάλμα</span>
+                <input type="text" id="location" name="location" maxlength="200" th:value="${reportForm.location}">
+            </div>
+
+            <div class="field" th:classappend="${#fields.hasErrors('departmentId')} ? 'field--invalid'">
+                <label for="departmentId">Ποιο τμήμα αφορά</label>
+                <span class="error" th:if="${#fields.hasErrors('departmentId')}" th:errors="*{departmentId}">Σφάλμα</span>
+                <select id="departmentId" name="departmentId" th:if="${departments != null}">
+                    <option value="">Επιλέξτε τμήμα</option>
+                    <option th:each="d : ${departments}" th:value="${d.id}" th:text="${d.name}"
+                            th:selected="${d.id == reportForm.departmentId}">Ηλεκτροφωτισμός</option>
+                    <option th:remove="all">Καθαριότητα</option>
+                </select>
+                <p class="hint" th:if="${departments == null}">Η λίστα τμημάτων δεν είναι διαθέσιμη αυτή τη στιγμή.</p>
+            </div>
+
+            <div class="field" th:classappend="${#fields.hasErrors('description')} ? 'field--invalid'">
+                <label for="description">Περιγραφή</label>
+                <span class="hint">Από πότε υπάρχει, αν είναι επικίνδυνο, ό,τι άλλο βοηθά. Έως 2000 χαρακτήρες.</span>
+                <span class="error" th:if="${#fields.hasErrors('description')}" th:errors="*{description}">Σφάλμα</span>
+                <textarea id="description" name="description" maxlength="2000" th:text="${reportForm.description}"></textarea>
+            </div>
+
+            <div class="field">
+                <label for="photo">Φωτογραφία <span class="optional">(προαιρετική)</span></label>
+                <span class="hint">JPEG ή PNG, έως 5 MB.</span>
+                <input type="file" id="photo" name="photo" accept=".jpg,.jpeg,.png,image/jpeg,image/png">
+            </div>
+
+            <div class="actions">
+                <button type="submit" class="button">Αποστολή αναφοράς</button>
+            </div>
+        </form>
+    </section>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

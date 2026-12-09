@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Σύνδεση'})}"></head>
+<!-- AuthMvcController.loginPage → GET /login   (το POST /login το χειρίζεται το Spring Security)
+     Model: errorMessage (?error), infoMessage (?logout), successMessage (flash μετά την εγγραφή) -->
+<body>
+<header th:replace="~{fragments/layout :: header('login')}"></header>
+
+<main id="main" class="auth-layout">
+    <div class="auth">
+    <h1>Σύνδεση</h1>
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <div class="panel">
+        <form class="form" th:action="@{/login}" method="post">
+            <div class="field">
+                <label for="username">Όνομα χρήστη</label>
+                <input type="text" id="username" name="username" autocomplete="username" required autofocus>
+            </div>
+            <div class="field">
+                <label for="password">Κωδικός</label>
+                <input type="password" id="password" name="password" autocomplete="current-password" required>
+            </div>
+            <div class="actions">
+                <button type="submit" class="button">Σύνδεση</button>
+            </div>
+        </form>
+    </div>
+
+    <p>Δεν έχετε λογαριασμό; <a th:href="@{/register}">Δημιουργία λογαριασμού</a></p>
+    </div>
+
+    <div class="auth__city">
+        <div th:replace="~{fragments/layout :: city('ambient')}"></div>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+<th:block th:replace="~{fragments/layout :: city-scripts}"></th:block>
+</body>
+</html>

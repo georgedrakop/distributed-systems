@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Ραντεβού τμήματος'})}"></head>
+<!-- AppointmentMvcController.departmentAppointments → GET /appointments/department[?date=yyyy-MM-dd]
+     Model: appointments (List<Appointment>), selectedDate (LocalDate | null)
+     POST /appointments/{id}/complete | /no-show | /staff-cancel (reason)
+     Αν δεν δοθεί ημέρα, η πλοήγηση ξεκινά από σήμερα. -->
+<body>
+<header th:replace="~{fragments/layout :: header('staff-appointments')}"></header>
+
+<main id="main" th:with="day=${selectedDate ?: #temporals.createToday()}">
+    <div class="page-head">
+        <h1>Ραντεβού τμήματος</h1>
+        <p>Σημειώστε κάθε ραντεβού όταν ολοκληρωθεί ή αν ο πολίτης δεν έρθει.</p>
+    </div>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <nav class="day-nav" aria-label="Επιλογή ημέρας">
+        <a class="button button--quiet" th:href="@{/appointments/department(date=${day.minusDays(1)})}" href="#">Προηγούμενη ημέρα</a>
+        <form th:action="@{/appointments/department}" method="get" class="day-nav__pick">
+            <label for="date" class="visually-hidden">Ημέρα</label>
+            <input type="date" id="date" name="date" th:value="${day}" value="2026-12-07">
+            <button type="submit" class="button button--quiet">Μετάβαση</button>
+        </form>
+        <a class="button button--quiet" th:href="@{/appointments/department(date=${day.plusDays(1)})}" href="#">Επόμενη ημέρα</a>
+    </nav>
+
+    <h2 class="day-title" th:if="${selectedDate != null}"
+        th:text="${#temporals.dayOfWeekName(selectedDate)} + ' ' + ${#temporals.format(selectedDate, 'dd/MM/yyyy')}">Δευτέρα 07/12/2026</h2>
+    <h2 class="day-title" th:if="${selectedDate == null}">Όλα τα ραντεβού</h2>
+
+    <ol class="agenda" th:unless="${#lists.isEmpty(appointments)}">
+        <li class="agenda__item" th:each="ap : ${appointments}"
+            th:classappend="${ap.status.name() != 'SCHEDULED'} ? 'is-closed'">
+            <span class="agenda__time">
+                <span th:text="${#temporals.format(ap.startTime, 'HH:mm')}">09:00</span>
+                <small class="agenda__date" th:if="${selectedDate == null}"
+                       th:text="${#temporals.format(ap.date, 'dd/MM')}">07/12</small>
+            </span>
+            <div class="agenda__body">
+                <strong th:text="${ap.user.username}">giorgos_k</strong>
+                <span th:replace="~{fragments/status :: badge(${ap.status})}" class="status status--SCHEDULED">Προγραμματισμένο</span>
+                <span class="when" th:if="${ap.application != null}">
+                    Για το αίτημα <a th:href="@{/requests/department/{id}(id=${ap.application.id})}"
+                                    th:text="${ap.application.protocolnumber}" href="#">MCG-2026-000131</a>
+                </span>
+                <span class="when" th:if="${ap.cancelReason}" th:text="${ap.cancelReason}">Λόγος ακύρωσης</span>
+            </div>
+            <div class="agenda__actions" th:if="${ap.status.name() == 'SCHEDULED'}">
+                <form method="post" th:action="@{/appointments/{id}/complete(id=${ap.id})}">
+                    <button type="submit" class="button button--small">Ολοκληρώθηκε</button>
+                </form>
+                <form method="post" th:action="@{/appointments/{id}/no-show(id=${ap.id})}">
+                    <button type="submit" class="button button--quiet button--small">Δεν ήρθε</button>
+                </form>
+                <details class="inline-form">
+                    <summary class="button button--quiet button--small">Ακύρωση</summary>
+                    <form method="post" th:action="@{/appointments/{id}/staff-cancel(id=${ap.id})}">
+                        <label th:for="'reason-' + ${ap.id}">Λόγος ακύρωσης</label>
+                        <span class="hint">Τον βλέπει ο πολίτης.</span>
+                        <textarea th:id="'reason-' + ${ap.id}" name="reason" maxlength="500"></textarea>
+                        <button type="submit" class="button button--danger button--small">Ακύρωση ραντεβού</button>
+                    </form>
+                </details>
+            </div>
+        </li>
+        <li class="agenda__item" th:remove="all">
+            <span class="agenda__time">09:15</span>
+            <div class="agenda__body"><strong>eleni.p</strong> <span class="status status--SCHEDULED">Προγραμματισμένο</span></div>
+            <div class="agenda__actions">
+                <form><button class="button button--small">Ολοκληρώθηκε</button></form>
+                <form><button class="button button--quiet button--small">Δεν ήρθε</button></form>
+                <details class="inline-form"><summary class="button button--quiet button--small">Ακύρωση</summary></details>
+            </div>
+        </li>
+        <li class="agenda__item is-closed" th:remove="all">
+            <span class="agenda__time">08:30</span>
+            <div class="agenda__body"><strong>kostas88</strong> <span class="status status--COMPLETED">Ολοκληρώθηκε</span></div>
+        </li>
+    </ol>
+
+    <div class="empty" th:if="${#lists.isEmpty(appointments)}">
+        <p>Δεν υπάρχουν ραντεβού αυτή την ημέρα.</p>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

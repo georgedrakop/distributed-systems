@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${pageTitle ?: 'Αναφορές τμήματος'})}"></head>
+<!-- ReportMvcController.departmentReports → GET /reports/department[?status=SUBMITTED|RESOLVED|REJECTED]
+     Model: reports (List<ProblemReport>), selectedStatus (Problemstatus | null)
+     POST /reports/{id}/take | /resolve | /reject (reason)
+     Δεν υπάρχει σελίδα λεπτομερειών για τον υπάλληλο, οπότε κάθε αναφορά ανοίγει μέσα στη λίστα. -->
+<body>
+<header th:replace="~{fragments/layout :: header('staff-reports')}"></header>
+
+<main id="main">
+    <div class="page-head">
+        <h1>Αναφορές προβλημάτων</h1>
+        <p>Αναφορές πολιτών για το τμήμα σας. Ανοίξτε μία για να δείτε λεπτομέρειες, να την αναλάβετε ή να την κλείσετε.</p>
+    </div>
+
+    <div th:replace="~{fragments/layout :: flash}"></div>
+
+    <nav class="tabs" aria-label="Φίλτρο κατάστασης">
+        <a th:href="@{/reports/department}" th:attr="aria-current=${selectedStatus == null} ? 'page' : null" href="#">Όλες</a>
+        <a th:href="@{/reports/department(status='SUBMITTED')}"
+           th:attr="aria-current=${selectedStatus?.name() == 'SUBMITTED'} ? 'page' : null" href="#" aria-current="page">Ανοιχτές</a>
+        <a th:href="@{/reports/department(status='RESOLVED')}"
+           th:attr="aria-current=${selectedStatus?.name() == 'RESOLVED'} ? 'page' : null" href="#">Επιλυμένες</a>
+        <a th:href="@{/reports/department(status='REJECTED')}"
+           th:attr="aria-current=${selectedStatus?.name() == 'REJECTED'} ? 'page' : null" href="#">Απορριφθείσες</a>
+    </nav>
+
+    <ul class="report-list" th:unless="${#lists.isEmpty(reports)}">
+        <li class="report" th:each="r : ${reports}"
+            th:with="open=${r.problemstatus.name() == 'SUBMITTED'}">
+            <details>
+                <summary class="report__summary">
+                    <span class="report__title" th:text="${r.title}">Σβηστός φανοστάτης</span>
+                    <span class="report__meta">
+                        <span th:text="${r.location}">Ελ. Βενιζέλου 70</span>
+                        <span class="num" th:text="${#temporals.format(r.createdAt.atZone(zone), 'dd/MM/yyyy')}">05/12/2026</span>
+                    </span>
+                    <span class="report__who" th:text="${r.employee != null ? r.employee.username : 'Χωρίς υπεύθυνο'}">Χωρίς υπεύθυνο</span>
+                    <span th:replace="~{fragments/status :: badge(${r.problemstatus})}" class="status status--SUBMITTED">Υποβλήθηκε</span>
+                </summary>
+
+                <div class="report__body">
+                    <div>
+                        <dl class="facts">
+                            <dt>Πολίτης</dt>
+                            <dd th:text="${r.user.username} + ' (' + ${r.user.email} + ')'">eleni.p (eleni@example.com)</dd>
+                            <dt th:if="${r.rejectReason}">Λόγος απόρριψης</dt>
+                            <dd th:if="${r.rejectReason}" th:text="${r.rejectReason}">-</dd>
+                        </dl>
+                        <p th:text="${r.description}">Ο φανοστάτης δεν ανάβει εδώ και τρεις νύχτες. Το σημείο είναι πολύ σκοτεινό και περνούν παιδιά από το σχολείο.</p>
+                        <p th:if="${r.photoPath}">
+                            <a th:href="@{/reports/{id}/photo(id=${r.id})}" target="_blank" rel="noopener">Άνοιγμα φωτογραφίας</a>
+                        </p>
+                    </div>
+
+                    <div class="report__actions" th:if="${open}">
+                        <form th:if="${r.employee == null}" method="post" th:action="@{/reports/{id}/take(id=${r.id})}">
+                            <button type="submit" class="button button--quiet">Ανάληψη αναφοράς</button>
+                        </form>
+                        <form method="post" th:action="@{/reports/{id}/resolve(id=${r.id})}">
+                            <button type="submit" class="button">Σήμανση ως επιλυμένη</button>
+                        </form>
+                        <form method="post" th:action="@{/reports/{id}/reject(id=${r.id})}" class="report__reject">
+                            <label th:for="'reason-' + ${r.id}">Απόρριψη</label>
+                            <span class="hint">Γράψτε γιατί, για παράδειγμα αν δεν είναι αρμοδιότητα του Δήμου. Τον λόγο τον βλέπει ο πολίτης.</span>
+                            <textarea th:id="'reason-' + ${r.id}" name="reason" required maxlength="2000"></textarea>
+                            <button type="submit" class="button button--danger">Απόρριψη αναφοράς</button>
+                        </form>
+                    </div>
+                </div>
+            </details>
+        </li>
+        <li class="report" th:remove="all">
+            <details>
+                <summary class="report__summary">
+                    <span class="report__title">Σπασμένο παγκάκι στην πλατεία</span>
+                    <span class="report__meta"><span>Πλατεία Δαβάκη</span><span class="num">03/12/2026</span></span>
+                    <span class="report__who">nikos</span>
+                    <span class="status status--SUBMITTED">Υποβλήθηκε</span>
+                </summary>
+            </details>
+        </li>
+        <li class="report" th:remove="all">
+            <details>
+                <summary class="report__summary">
+                    <span class="report__title">Γεμάτοι κάδοι ανακύκλωσης</span>
+                    <span class="report__meta"><span>Αγ. Σοφίας 4</span><span class="num">28/11/2026</span></span>
+                    <span class="report__who">nikos</span>
+                    <span class="status status--RESOLVED">Επιλύθηκε</span>
+                </summary>
+            </details>
+        </li>
+    </ul>
+
+    <div class="empty" th:if="${#lists.isEmpty(reports)}">
+        <p>Δεν υπάρχουν αναφορές με αυτή την κατάσταση.</p>
+    </div>
+</main>
+
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>

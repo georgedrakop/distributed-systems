@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Κάτι δεν πήγε καλά')}"></head>
+<body>
+<header th:replace="~{fragments/layout :: header('')}"></header>
+<main id="main">
+    <h1>Κάτι δεν πήγε καλά</h1>
+    <p th:text="${reason ?: errorMessage ?: 'Το αίτημά σας δεν ολοκληρώθηκε λόγω σφάλματος του συστήματος. Δοκιμάστε ξανά. Αν το πρόβλημα συνεχίζεται, επικοινωνήστε με τον Δήμο.'}">Το αίτημά σας δεν ολοκληρώθηκε λόγω σφάλματος του συστήματος.</p>
+    <p th:if="${status}" th:text="'Κωδικός σφάλματος: ' + ${status}">Κωδικός σφάλματος: 500</p>
+    <div class="actions">
+        <a class="button" th:href="@{/catalog}">Αρχική σελίδα</a>
+    </div>
+</main>
+<footer th:replace="~{fragments/layout :: footer}"></footer>
+</body>
+</html>
