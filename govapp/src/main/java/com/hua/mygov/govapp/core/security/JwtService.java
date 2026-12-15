@@ -48,6 +48,11 @@ public class JwtService {
         return this.ttlMinutes;
     }
 
+    /** Διάρκεια ζωής του token σε δευτερόλεπτα (πεδίο expiresIn της απάντησης, όπως στο εργαστήριο). */
+    public long expiresIn() {
+        return Duration.ofMinutes(this.ttlMinutes).toSeconds();
+    }
+
     public String issue(final String subject, final Collection<String> roles) {
         final Instant now = Instant.now();
         return Jwts.builder()

@@ -1,5 +1,6 @@
 package com.hua.mygov.govapp.controller.rest.error;
 
+import org.springframework.dao.PessimisticLockingFailureException;
 import com.hua.mygov.govapp.core.service.exception.AuthenticationFailedException;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
@@ -10,7 +11,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.Order;
+import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -29,6 +32,8 @@ import java.util.stream.Collectors;
 @RestControllerAdvice(basePackages = "com.hua.mygov.govapp.controller.rest")
 @Order(0)
 public class ServiceExceptionRestControllerAdvice {
+
+    static final String LOCKED_MESSAGE = "Το στοιχείο το επεξεργάζεται άλλος χρήστης αυτή τη στιγμή. Δοκιμάστε ξανά.";
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ServiceExceptionRestControllerAdvice.class);
 
@@ -58,6 +63,25 @@ public class ServiceExceptionRestControllerAdvice {
     }
 
     /** Μη έγκυρη απάντηση εξωτερικής υπηρεσίας (π.χ. MITOS): βλάβη υποδομής, όχι σφάλμα χρήστη. */
+    /** lock_timeout της PostgreSQL (SQLSTATE 55P03): άλλη συναλλαγή κρατά τη γραμμή. Ο client ξαναδοκιμάζει. */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    public ResponseEntity<ApiError> locked(final PessimisticLockingFailureException e, final HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT, LOCKED_MESSAGE, e, request);                   // 409
+    }
+
+    /** Παράμετρος με λάθος τύπο, π.χ. ?page=abc: 400 και όχι 500. */
+    @ExceptionHandler(TypeMismatchException.class)
+    public ResponseEntity<ApiError> typeMismatch(final TypeMismatchException e, final HttpServletRequest request) {
+        final String name = e.getPropertyName() == null ? "παράμετρος" : e.getPropertyName();
+        return build(HttpStatus.BAD_REQUEST, "Μη έγκυρη τιμή για: " + name, e, request);    // 400
+    }
+
+    /** Σώμα αιτήματος που λείπει ή δεν είναι έγκυρο JSON: 400 και όχι 500. */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> notReadable(final HttpMessageNotReadableException e, final HttpServletRequest request) {
+        return build(HttpStatus.BAD_REQUEST, "Το σώμα του αιτήματος λείπει ή δεν είναι έγκυρο JSON", e, request); // 400
+    }
+
     @ExceptionHandler(RemoteContractException.class)
     public ResponseEntity<ApiError> remoteContract(final RemoteContractException e, final HttpServletRequest request) {
         return build(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), e, request);       // 503

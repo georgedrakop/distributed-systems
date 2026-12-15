@@ -3,8 +3,12 @@ package com.hua.mygov.govapp.core.model.repository;
 import com.hua.mygov.govapp.core.model.entity.Application;
 import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -36,6 +40,14 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
 
     List<Application> findByStatus(Applicationstatus status);
 
+    /**
+     * Integration API: αιτήματα μιας κατάστασης ανά σελίδα. Το EntityGraph φέρνει πολίτη, τύπο και υπάλληλο
+     * στο ίδιο SELECT (με JOIN), ώστε να μη γίνεται ένα επιπλέον query για κάθε γραμμή της σελίδας (N+1).
+     */
+    @EntityGraph(attributePaths = {"user", "user.department", "applicationtype", "applicationtype.department",
+            "assignedEmployee", "assignedEmployee.department"})
+    Page<Application> findByStatus(Applicationstatus status, Pageable pageable);
+
     // A2
     Optional<Application> findByIdempotencyKey(String idempotencyKey);
 
@@ -66,6 +78,20 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
 
     // UC-17: υποψήφια εκπρόθεσμα (μόνο μη ολοκληρωμένα)
     List<Application> findByStatusAndOverdueFalse(Applicationstatus status);
+
+    /**
+     * UC-17: σημειώνει εκπρόθεσμα με ΕΝΑ UPDATE που αλλάζει μόνο τη στήλη overdue και ξαναελέγχει μέσα
+     * στη βάση ότι το αίτημα είναι ακόμα PENDING. Έτσι μια απόφαση ή ανάθεση που έγινε στο μεταξύ δεν
+     * χάνεται (χωρίς lost update από το dirty checking, που θα έγραφε όλες τις στήλες με παλιές τιμές).
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update Application a set a.overdue = true
+            where a.id in :ids
+              and a.status = com.hua.mygov.govapp.core.model.enums.Applicationstatus.PENDING
+              and a.overdue = false
+            """)
+    int markOverdue(@Param("ids") List<Long> ids);
 
     // UC-16: στατιστικά
     @Query("select a.status, count(a) from Application a group by a.status")
