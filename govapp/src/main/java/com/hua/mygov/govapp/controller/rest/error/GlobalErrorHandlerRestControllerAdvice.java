@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.ErrorResponse;
 import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -44,6 +45,11 @@ public class GlobalErrorHandlerRestControllerAdvice {
             try {
                 httpStatus = HttpStatus.valueOf(responseStatusException.getStatusCode().value());
             } catch (Exception ignored) {}
+        } else if (exception instanceof ErrorResponse errorResponse) {
+            // Εξαιρέσεις του Spring MVC με δικό τους status: 405 (λάθος μέθοδος), 415 (λάθος Content-Type) κ.λπ.
+            try {
+                httpStatus = HttpStatus.valueOf(errorResponse.getStatusCode().value());
+            } catch (Exception ignored) {}
             // (3) ΠΡΟΤΕΙΝΟΜΕΝΟ: νέα else-if για τις εξωτερικές υπηρεσίες
         } else if (exception instanceof RemoteUnavailableException) {
             httpStatus = HttpStatus.SERVICE_UNAVAILABLE;   // 503
@@ -68,7 +74,9 @@ public class GlobalErrorHandlerRestControllerAdvice {
                 && !(exception instanceof RemoteUnavailableException)
                 && !(exception instanceof RemoteRejectedException)
                 ? "Απρόσμενο σφάλμα"
-                : exception.getMessage();
+                : exception instanceof ResponseStatusException rse && rse.getReason() != null
+                        ? rse.getReason() // μόνο το κείμενο, χωρίς το πρόθεμα "401 UNAUTHORIZED"
+                        : exception.getMessage();
 
         final ApiError apiError = new ApiError(
                 Instant.now(),

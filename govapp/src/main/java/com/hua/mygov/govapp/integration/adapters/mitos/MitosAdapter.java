@@ -5,6 +5,7 @@ import com.hua.mygov.govapp.integration.exception.RemoteContractException;
 import com.hua.mygov.govapp.integration.exception.RemoteNotFoundException;
 import com.hua.mygov.govapp.integration.exception.RemoteRejectedException;
 import com.hua.mygov.govapp.integration.exception.RemoteUnavailableException;
+import com.hua.mygov.govapp.integration.mapper.MitosProcedureMapper;
 import com.hua.mygov.govapp.integration.ports.ProcedureReceiverPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +27,6 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -37,6 +37,7 @@ import java.util.regex.Pattern;
  * Adapter του MITOS (GET /v1/services/{id}). Πίνακας 11: connect 2 s / read 5 s (από το RestTemplate bean),
  * έως 2 επαναλήψεις με backoff 200-400 ms σε timeout/5xx, όχι επανάληψη σε 429/4xx.
  * Περιλαμβάνει cache με TTL ανά κωδικό (επέκταση A3) και μετρητές hit/miss για τεκμήριο (T25).
+ * Τη μετατροπή του JSON σε {@link ProcedureDTO} την κάνει ο {@link MitosProcedureMapper}.
  */
 @Component
 public class MitosAdapter implements ProcedureReceiverPort {
@@ -51,6 +52,7 @@ public class MitosAdapter implements ProcedureReceiverPort {
     private final String apiKeyHeader;
     private final Duration cacheTtl;
     private final Clock clock;
+    private final MitosProcedureMapper mitosProcedureMapper;
 
     private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
     private final AtomicLong cacheHits = new AtomicLong();
@@ -64,13 +66,15 @@ public class MitosAdapter implements ProcedureReceiverPort {
                         @Value("${MITOS_API_KEY:}") String apiKey,
                         @Value("${MITOS_API_KEY_HEADER:X-API-Key}") String apiKeyHeader,
                         @Value("${app.mitos.cache-ttl:PT24H}") Duration cacheTtl,
-                        Clock clock) {
+                        Clock clock,
+                        MitosProcedureMapper mitosProcedureMapper) {
         this.restTemplate = restTemplate;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.apiKey = apiKey;
         this.apiKeyHeader = apiKeyHeader;
         this.cacheTtl = cacheTtl;
         this.clock = clock;
+        this.mitosProcedureMapper = mitosProcedureMapper;
     }
 
     @Override
@@ -111,7 +115,7 @@ public class MitosAdapter implements ProcedureReceiverPort {
             try {
                 remoteCalls.incrementAndGet();
                 ResponseEntity<Map> response = restTemplate.exchange(url, HttpMethod.GET, request, Map.class);
-                return parse(code, response.getBody());
+                return mitosProcedureMapper.convertResponseToProcedureDTO(code, response.getBody());
 
             } catch (HttpClientErrorException e) {
                 if (e.getStatusCode().value() == HttpStatus.NOT_FOUND.value()) {
@@ -141,55 +145,6 @@ public class MitosAdapter implements ProcedureReceiverPort {
                 "Δεν είναι δυνατή προσωρινά η ανάκτηση των απαιτήσεων της υπηρεσίας από το MITOS.", last);
     }
 
-    /** Ανεκτική ανάγνωση: άγνωστα πεδία αγνοούνται, λείπει id ή τίτλος -> σφάλμα συμβολαίου. */
-    @SuppressWarnings("unchecked")
-    ProcedureDTO parse(String code, Map<String, Object> body) {
-        if (body == null) {
-            throw new RemoteContractException("Κενή απάντηση από το MITOS για " + code, null);
-        }
-        Object dataObj = body.get("data");
-        if (!(dataObj instanceof Map)) {
-            throw new RemoteContractException("Λείπει το πεδίο data από την απάντηση του MITOS.", null);
-        }
-        Map<String, Object> data = (Map<String, Object>) dataObj;
-
-        String id = str(data.get("id"));
-        Map<String, Object> title = map(data.get("title"));
-        String titleEl = str(title.get("el"));
-        String titleEn = str(title.get("en"));
-        if (id == null || (titleEl == null && titleEn == null)) {
-            throw new RemoteContractException("Η απάντηση του MITOS δεν έχει id ή τίτλο.", null);
-        }
-
-        Map<String, Object> metadata = map(data.get("metadata"));
-        Map<String, Object> process = map(metadata.get("process"));
-        Map<String, Object> glance = map(metadata.get("glance"));
-        Map<String, Object> glanceEvidences = map(glance.get("evidences"));
-
-        List<ProcedureDTO.Evidence> evidences = new ArrayList<>();
-        Object evidencesObj = metadata.get("process_evidences");
-        if (evidencesObj instanceof List<?> list) {
-            for (Object item : list) {
-                Map<String, Object> ev = map(item);
-                String type = str(ev.get("process_evidence_type"));
-                String description = str(ev.get("process_evidence_description"));
-                if (type != null || description != null) {
-                    evidences.add(new ProcedureDTO.Evidence(type, description));
-                }
-            }
-        }
-
-        return new ProcedureDTO(
-                id,
-                str(data.get("uuid")),
-                titleEl,
-                titleEn,
-                str(process.get("description")),
-                str(process.get("deadline_duration")),
-                glanceEvidences.get("value") instanceof String s ? s : null,
-                List.copyOf(evidences));
-    }
-
     /** Για τεκμήριο A3 / test T25. */
     public long getCacheHits() {
         return cacheHits.get();
@@ -201,19 +156,6 @@ public class MitosAdapter implements ProcedureReceiverPort {
 
     public void evictAll() {
         cache.clear();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> map(Object o) {
-        return o instanceof Map ? (Map<String, Object>) o : Map.of();
-    }
-
-    private static String str(Object o) {
-        if (o == null) {
-            return null;
-        }
-        String s = String.valueOf(o).trim();
-        return s.isEmpty() ? null : s;
     }
 
     private static void sleep(long ms) {
