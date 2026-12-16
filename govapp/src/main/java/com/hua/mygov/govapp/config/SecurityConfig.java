@@ -42,6 +42,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/services/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/staff/**").hasRole("EMPLOYEE")
+                        .requestMatchers("/api/v1/requests/**").hasRole("CITIZEN")
+                        // Integration API (εξωτερικά συστήματα): ρόλος εδώ ΚΑΙ @PreAuthorize στη μέθοδο
+                        .requestMatchers("/api/v1/user/**", "/api/v1/application/**").hasRole("INTEGRATION_READ")
                         .requestMatchers("/api/v1/**").authenticated()
                 )
                 .exceptionHandling(exh -> exh

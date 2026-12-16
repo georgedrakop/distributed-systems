@@ -111,13 +111,15 @@ class RequestServiceTest {
     }
 
     @Test
-    void submit_mitosDown_noSubmission_andTempFilesNotCreated() { // T22
-        when(catalog.requireProcedure(type)).thenThrow(new RemoteUnavailableException("down", null));
+    void submit_whenMitosDown_stillSucceeds_withoutCallingMitos() { // T22
+        // Τα δικαιολογητικά είναι στη βάση· η υποβολή δεν εξαρτάται από το MITOS.
+        when(catalog.requireProcedure(any())).thenThrow(new RemoteUnavailableException("down", null));
+        when(protocols.next()).thenReturn("MCG-2026-000009");
 
-        assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null)))
-                .isInstanceOf(RemoteUnavailableException.class);
-        verify(applications, never()).saveAndFlush(any());
-        assertThat(filesIn("tmp")).isEmpty();
+        Application app = service.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null));
+
+        assertThat(app.getStatus()).isEqualTo(Applicationstatus.PENDING);
+        verify(catalog, never()).requireProcedure(any());
     }
 
     @Test

@@ -1,7 +1,11 @@
 spring:
   application:
     name: govapp
-
+  # Όρια ανεβάσματος: 5 MB ανά αρχείο (ίδιο με το FileStorageService), έως 25 MB ανά αίτημα
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 25MB
   datasource:
     url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=require
     username: ${DB_USERNAME}

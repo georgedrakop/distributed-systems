@@ -1,23 +1,24 @@
 <!DOCTYPE html>
 <html lang="el" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{fragments/layout :: head(${type == null ? 'Νέα υπηρεσία' : type.name})}"></head>
+<head th:replace="~{fragments/layout :: head(${type.name})}"></head>
 <!-- Model:
-     form          (name, description, departmentId, mitosId, deadlineDays)
+     form          CreateTypeForm (name, description, departmentId, mitosId, deadlineDays)
      departments   List<Department>
-     type          ApplicationType ή null για νέα
-     requirements  List<DocumentRequirement> (μόνο στην επεξεργασία)
-     POST /admin/types                         νέα
-     POST /admin/types/{id}                    αποθήκευση
-     POST /admin/types/{id}/requirements       (name, mandatory, instructions)
+     type          ApplicationType
+     requirements  List<DocumentRequirement>
+     POST /admin/types/{id}                      αποθήκευση
+     POST /admin/types/{id}/requirements         (name, mandatory, instructions)
+     POST /admin/types/{id}/requirements/mitos   εισαγωγή από MITOS (GET στο MITOS)
      POST /admin/requirements/{id}/delete -->
 <body>
-<header th:replace="~{fragments/layout :: header('admin-types')}"></header>
+<header th:replace="~{fragments/layout :: header('admin')}"></header>
 
 <main id="main">
-    <a class="back" th:href="@{/admin/types}" href="#">Υπηρεσίες</a>
+    <a class="back" th:href="@{/admin#types}" href="#">Διαχείριση · Υπηρεσίες</a>
 
     <div class="page-head">
-        <h1 th:text="${type == null} ? 'Νέα υπηρεσία' : ${type.name}">Βεβαίωση μόνιμης κατοικίας</h1>
+        <h1 th:text="${type.name}">Βεβαίωση μόνιμης κατοικίας</h1>
+        <p class="when" th:unless="${type.active}">Ανενεργή: δεν εμφανίζεται στον κατάλογο.</p>
     </div>
 
     <div th:replace="~{fragments/layout :: flash}"></div>
@@ -25,54 +26,55 @@
     <div class="case">
         <div>
             <form class="form" th:object="${form}" method="post"
-                  th:action="${type == null} ? @{/admin/types} : @{/admin/types/{id}(id=${type.id})}" novalidate>
+                  th:action="@{/admin/types/{id}(id=${type.id})}" novalidate>
                 <div class="field" th:classappend="${#fields.hasErrors('name')} ? 'field--invalid'">
                     <label for="name">Όνομα</label>
-                    <span class="hint">Όπως θα το δει ο πολίτης, για παράδειγμα «Βεβαίωση μόνιμης κατοικίας».</span>
+                    <span class="hint">Όπως θα το δει ο πολίτης.</span>
                     <span class="error" th:if="${#fields.hasErrors('name')}" th:errors="*{name}">Σφάλμα</span>
-                    <input type="text" id="name" th:field="*{name}" value="Βεβαίωση μόνιμης κατοικίας">
+                    <input type="text" id="name" name="name" maxlength="200" th:value="${form.name}" value="Βεβαίωση μόνιμης κατοικίας">
                 </div>
-                <div class="field" th:classappend="${#fields.hasErrors('description')} ? 'field--invalid'">
-                    <label for="description">Περιγραφή</label>
-                    <span class="error" th:if="${#fields.hasErrors('description')}" th:errors="*{description}">Σφάλμα</span>
-                    <textarea id="description" th:field="*{description}">Πιστοποιεί τη διεύθυνση κατοικίας σας για χρήση σε δημόσιες υπηρεσίες.</textarea>
+                <div class="field">
+                    <label for="description">Περιγραφή <span class="optional">(προαιρετική)</span></label>
+                    <textarea id="description" name="description" th:text="${form.description}">Πιστοποιεί τη διεύθυνση κατοικίας σας.</textarea>
                 </div>
                 <div class="field" th:classappend="${#fields.hasErrors('departmentId')} ? 'field--invalid'">
                     <label for="departmentId">Αρμόδιο τμήμα</label>
                     <span class="error" th:if="${#fields.hasErrors('departmentId')}" th:errors="*{departmentId}">Σφάλμα</span>
-                    <select id="departmentId" th:field="*{departmentId}">
+                    <select id="departmentId" name="departmentId">
                         <option value="">Επιλέξτε τμήμα</option>
-                        <option th:each="d : ${departments}" th:value="${d.id}" th:text="${d.name}" selected>Δημοτολόγιο</option>
+                        <option th:each="d : ${departments}" th:value="${d.id}" th:text="${d.name}"
+                                th:selected="${d.id == form.departmentId}" selected>Δημοτολόγιο</option>
                     </select>
                 </div>
                 <div class="field-row">
-                    <div class="field" th:classappend="${#fields.hasErrors('mitosId')} ? 'field--invalid'">
+                    <div class="field">
                         <label for="mitosId">Κωδικός MITOS <span class="optional">(προαιρετικός)</span></label>
-                        <span class="hint">Ο κωδικός της διαδικασίας στο Εθνικό Μητρώο Διαδικασιών. Ελέγχεται κατά την αποθήκευση.</span>
-                        <span class="error" th:if="${#fields.hasErrors('mitosId')}" th:errors="*{mitosId}">Σφάλμα</span>
-                        <input type="text" id="mitosId" th:field="*{mitosId}" inputmode="numeric" value="451238">
+                        <span class="hint">Ελέγχεται στο Εθνικό Μητρώο Διαδικασιών όταν αλλάζει. Αφήστε κενό για αφαίρεση.</span>
+                        <input type="text" id="mitosId" name="mitosId" inputmode="numeric" th:value="${form.mitosId}" value="451238">
                     </div>
                     <div class="field" th:classappend="${#fields.hasErrors('deadlineDays')} ? 'field--invalid'">
                         <label for="deadlineDays">Προθεσμία (ημέρες)</label>
                         <span class="hint">Μετά από τόσες ημέρες το αίτημα γίνεται εκπρόθεσμο.</span>
                         <span class="error" th:if="${#fields.hasErrors('deadlineDays')}" th:errors="*{deadlineDays}">Σφάλμα</span>
-                        <input type="number" id="deadlineDays" th:field="*{deadlineDays}" min="1" max="365" value="5">
+                        <input type="number" id="deadlineDays" name="deadlineDays" min="1" max="365" th:value="${form.deadlineDays}" value="30">
                     </div>
                 </div>
                 <div class="actions">
-                    <button type="submit" class="button" th:text="${type == null} ? 'Δημιουργία υπηρεσίας' : 'Αποθήκευση αλλαγών'">Αποθήκευση αλλαγών</button>
+                    <button type="submit" class="button">Αποθήκευση αλλαγών</button>
                 </div>
             </form>
         </div>
 
-        <aside class="case__aside" th:if="${type != null}">
+        <aside class="case__aside" id="requirements">
             <div class="panel">
                 <h2>Δικαιολογητικά</h2>
+                <p class="hint">Ο πολίτης βλέπει ένα πεδίο αρχείου για καθένα· τα υποχρεωτικά ελέγχονται στην υποβολή.</p>
                 <ul class="req-list" th:unless="${#lists.isEmpty(requirements)}">
                     <li th:each="r : ${requirements}">
                         <div>
                             <strong th:text="${r.name}">Αντίγραφο ταυτότητας</strong>
                             <span class="optional" th:text="${r.mandatory} ? 'υποχρεωτικό' : 'προαιρετικό'">υποχρεωτικό</span>
+                            <span class="hint" th:if="${r.instructions}" th:text="${r.instructions}">Και οι δύο όψεις.</span>
                         </div>
                         <form method="post" th:action="@{/admin/requirements/{id}/delete(id=${r.id})}">
                             <button type="submit" class="link-button" th:attr="aria-label='Αφαίρεση: ' + ${r.name}">Αφαίρεση</button>
@@ -83,7 +85,15 @@
                         <form><button class="link-button">Αφαίρεση</button></form>
                     </li>
                 </ul>
-                <p th:if="${#lists.isEmpty(requirements)}">Δεν έχουν οριστεί δικαιολογητικά.</p>
+                <p th:if="${#lists.isEmpty(requirements)}">Δεν έχουν οριστεί δικαιολογητικά. Χωρίς αυτά ο πολίτης δεν μπορεί να επισυνάψει αρχεία.</p>
+
+                <form method="post" th:action="@{/admin/types/{id}/requirements/mitos(id=${type.id})}"
+                      class="req-add" th:if="${type.mitosId != null}">
+                    <h3>Από το MITOS</h3>
+                    <p class="hint">Φέρνει τα δικαιολογητικά της διαδικασίας <span th:text="${type.mitosId}">451238</span>
+                        από το Εθνικό Μητρώο. Όσα υπάρχουν ήδη παραλείπονται.</p>
+                    <button type="submit" class="button button--quiet">Εισαγωγή από MITOS</button>
+                </form>
 
                 <form method="post" th:action="@{/admin/types/{id}/requirements(id=${type.id})}" class="req-add">
                     <h3>Προσθήκη δικαιολογητικού</h3>

@@ -8,7 +8,7 @@
        departments  List<Department>
        typeForm     CreateTypeForm  (name, description, departmentId, mitosId, deadlineDays)
        staffForm    CreateStaffForm (username, email, password, role, departmentId)
-     POST /admin/types              νέα υπηρεσία
+     POST /admin/types              νέα υπηρεσία (μετά → GET /admin/types/{id}, admin/type-form)
      POST /admin/types/{id}/active  (active=true|false)
      POST /admin/departments        (name, description)
      POST /admin/staff              νέος λογαριασμός προσωπικού
@@ -138,13 +138,14 @@
                         <tbody>
                         <tr th:each="t : ${types}" th:classappend="${!t.active} ? 'is-muted'">
                             <td>
-                                <a th:href="@{/catalog/{id}(id=${t.id})}" th:text="${t.name}" href="#">Βεβαίωση μόνιμης κατοικίας</a>
+                                <a th:href="@{/admin/types/{id}(id=${t.id})}" th:text="${t.name}" href="#">Βεβαίωση μόνιμης κατοικίας</a>
                                 <span class="when" th:unless="${t.active}">Ανενεργή</span>
                             </td>
                             <td th:text="${t.department != null ? t.department.name : 'Χωρίς τμήμα'}">Δημοτολόγιο</td>
                             <td class="num" th:text="${t.mitosId ?: '-'}">451238</td>
                             <td class="count" th:text="${t.deadlineDays} + ' ημ.'">5 ημ.</td>
                             <td class="row-actions">
+                                <a class="button button--quiet button--small" th:href="@{/admin/types/{id}(id=${t.id})}" href="#">Επεξεργασία</a>
                                 <form method="post" th:action="@{/admin/types/{id}/active(id=${t.id})}">
                                     <input type="hidden" name="active" th:value="${!t.active}" value="false">
                                     <button type="submit" class="button button--quiet button--small"
@@ -155,7 +156,7 @@
                         <tr th:remove="all" class="is-muted">
                             <td><a href="#">Άδεια λαϊκής αγοράς</a><span class="when">Ανενεργή</span></td><td>Αδειοδοτήσεις</td><td class="num">-</td>
                             <td class="count">30 ημ.</td>
-                            <td class="row-actions"><button class="button button--quiet button--small">Ενεργοποίηση</button></td>
+                            <td class="row-actions"><a class="button button--quiet button--small" href="#">Επεξεργασία</a> <button class="button button--quiet button--small">Ενεργοποίηση</button></td>
                         </tr>
                         </tbody>
                     </table>
