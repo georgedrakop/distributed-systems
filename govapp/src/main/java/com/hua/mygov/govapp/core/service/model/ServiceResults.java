@@ -1,5 +1,6 @@
 package com.hua.mygov.govapp.core.service.model;
 
+import com.hua.mygov.govapp.core.model.enums.EmailDeliveryStatus;
 import com.hua.mygov.govapp.core.model.entity.*;
 import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
 import com.hua.mygov.govapp.core.model.enums.Problemstatus;
@@ -19,17 +20,11 @@ public final class ServiceResults {
     private ServiceResults() {
     }
 
-    /** Πώς πήγε η αποστολή του κωδικού επαλήθευσης (UC-01, D5/D6a). */
-    public enum EmailDelivery {
-        /** Το Gmail επιβεβαίωσε την αποστολή. */
-        SENT,
-        /** Timeout: το email ΜΠΟΡΕΙ να έχει σταλεί. Ο χρήστης μπορεί να ζητήσει επαναποστολή. */
-        UNCERTAIN,
-        /** Το Gmail δεν ήταν διαθέσιμο ή απέρριψε την κλήση. Ο λογαριασμός υπάρχει ως PENDING. */
-        NOT_SENT
-    }
-
-    public record RegistrationResult(Long userId, String email, EmailDelivery delivery, String message) {
+    /**
+     * Αποτέλεσμα εγγραφής/επαναποστολής (UC-01). Η αποστολή του email γίνεται ασύγχρονα μετά το commit,
+     * οπότε εδώ η κατάσταση είναι QUEUED· η τελική (SENT/UNCERTAIN/NOT_SENT) φαίνεται στη σελίδα /verify.
+     */
+    public record RegistrationResult(Long userId, String email, EmailDeliveryStatus delivery, String message) {
     }
 
     /** UC-03: τύπος αιτήματος με δικαιολογητικά και, αν απάντησε, τα στοιχεία του MITOS. */

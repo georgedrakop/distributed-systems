@@ -158,9 +158,12 @@ public class RequestMvcController {
         return "redirect:/requests/" + applicationId;
     }
 
-    /** Λήψη δικαιολογητικού. Τον έλεγχο δικαιωμάτων (ιδιοκτήτης ή υπάλληλος του τμήματος) τον κάνει το service. */
+    /**
+     * Λήψη δικαιολογητικού. Τον έλεγχο δικαιωμάτων (ιδιοκτήτης, υπάλληλος του τμήματος ή admin) τον κάνει
+     * το service· εδώ ο ίδιος κατάλογος ρόλων με το service.
+     */
     @GetMapping("/documents/{documentId}/download")
-    @PreAuthorize("hasAnyRole('CITIZEN','EMPLOYEE')")
+    @PreAuthorize("hasAnyRole('CITIZEN','EMPLOYEE','ADMIN')")
     public ResponseEntity<Resource> downloadDocument(@PathVariable final Long documentId) {
         final long actorId = this.currentUserProvider.requireCurrentUser().id();
         final DocumentFile file = this.requestService.getDocumentFile(actorId, documentId);
