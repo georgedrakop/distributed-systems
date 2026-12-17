@@ -11,14 +11,10 @@ spring:
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
-    hikari:
-      # Όριο αναμονής για locks (SELECT ... FOR UPDATE): μετά από 3 s η βάση δίνει SQLSTATE 55P03 και ο χρήστης
-      # βλέπει 409 «δοκιμάστε ξανά», αντί να κρατιούνται thread και σύνδεση μέχρι να γεμίσει το pool.
-      connection-init-sql: "SET lock_timeout = '3s'"
 
   jpa:
     hibernate:
-      ddl-auto: update # όχι create-drop: τα δεδομένα μένουν μετά από restart/redeploy (Durability)
+      ddl-auto: create-drop #update
     open-in-view: false
     # Το schema.sql (sequence πρωτοκόλλου + exclusion constraint ραντεβού) τρέχει ΜΕΤΑ τη δημιουργία πινάκων
     defer-datasource-initialization: true
@@ -36,20 +32,6 @@ server:
       enabled: false
     include-message: always
     include-binding-errors: always
-
-# Β9β: health endpoint με δύο ομάδες (όπως στο Kubernetes, αλλά ενεργές και εκτός αυτού)
-#  - /actuator/health/liveness : η JVM και το Spring context απαντούν. Αποτυχία = επανεκκίνηση της διεργασίας.
-#  - /actuator/health/readiness: επιπλέον η βάση (PostgreSQL) απαντά. Αποτυχία = να μη στέλνει αιτήματα ο load balancer.
-# Οι εξωτερικές υπηρεσίες (MITOS, AbstractAPI, Gmail) ΔΕΝ είναι μέσα: η πτώση τους δεν πρέπει να βγάζει την εφαρμογή εκτός.
-management:
-  endpoint:
-    health:
-      probes:
-        enabled: true
-      group:
-        readiness:
-          include: readinessState,db
-          show-components: always   # μόνο ονόματα και UP/DOWN, χωρίς λεπτομέρειες σύνδεσης
 
 springdoc:
   api-docs:

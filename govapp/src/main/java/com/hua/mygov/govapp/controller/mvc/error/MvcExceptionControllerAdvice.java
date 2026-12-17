@@ -15,7 +15,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.Order;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -37,39 +36,15 @@ public class MvcExceptionControllerAdvice {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(MvcExceptionControllerAdvice.class);
 
-    private static final String LOCKED_MESSAGE =
-            "Το στοιχείο το επεξεργάζεται άλλος χρήστης αυτή τη στιγμή. Τίποτα δεν άλλαξε. Δοκιμάστε ξανά.";
-
     private static final String REMOTE_MESSAGE =
             "Μια εξωτερική υπηρεσία δεν απαντά αυτή τη στιγμή. Τίποτα δεν αποθηκεύτηκε. Δοκιμάστε ξανά σε λίγα λεπτά.";
 
-    @ExceptionHandler({BusinessRuleException.class, AuthenticationFailedException.class})
+    @ExceptionHandler({BusinessRuleException.class, ConflictException.class, AuthenticationFailedException.class})
     public String businessRule(final RuntimeException e, final HttpServletRequest request,
                                final HttpServletResponse response, final Model model,
                                final RedirectAttributes redirect) {
         return respond(request, response, model, redirect, HttpServletResponse.SC_BAD_REQUEST,
                 "error/error", e.getMessage());
-    }
-
-    @ExceptionHandler(ConflictException.class)
-    public String conflict(final ConflictException e, final HttpServletRequest request,
-                           final HttpServletResponse response, final Model model,
-                           final RedirectAttributes redirect) {
-        return respond(request, response, model, redirect, HttpServletResponse.SC_CONFLICT,
-                "error/error", e.getMessage());
-    }
-
-    /**
-     * lock_timeout (3 s) της PostgreSQL: άλλη συναλλαγή κρατά το ίδιο αίτημα/ραντεβού. Αντί να περιμένει
-     * χωρίς όριο, ο χρήστης βλέπει 409 και ξαναδοκιμάζει. Τίποτα δεν έχει αλλάξει (rollback).
-     */
-    @ExceptionHandler(PessimisticLockingFailureException.class)
-    public String locked(final PessimisticLockingFailureException e, final HttpServletRequest request,
-                         final HttpServletResponse response, final Model model,
-                         final RedirectAttributes redirect) {
-        LOGGER.info("Lock timeout στο {}: {}", request.getRequestURI(), e.getMessage());
-        return respond(request, response, model, redirect, HttpServletResponse.SC_CONFLICT,
-                "error/error", LOCKED_MESSAGE);
     }
 
     @ExceptionHandler(NotFoundException.class)

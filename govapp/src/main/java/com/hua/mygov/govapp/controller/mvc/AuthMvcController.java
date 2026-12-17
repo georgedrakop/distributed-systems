@@ -1,12 +1,12 @@
 package com.hua.mygov.govapp.controller.mvc;
 
-import com.hua.mygov.govapp.core.model.enums.EmailDeliveryStatus;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
 import com.hua.mygov.govapp.core.service.AuthService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.RegisterCommand;
+import com.hua.mygov.govapp.core.service.model.ServiceResults.EmailDelivery;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.RegistrationResult;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -107,17 +107,9 @@ public class AuthMvcController {
 
     // ------------------------------------------------------------------ Επιβεβαίωση email
 
-    /**
-     * Η σελίδα δείχνει την κατάσταση της ασύγχρονης αποστολής (QUEUED, SENT, UNCERTAIN, NOT_SENT). Όσο είναι
-     * QUEUED, η σελίδα ανανεώνεται μόνη της μέχρι να απαντήσει το Gmail.
-     */
     @GetMapping("/verify")
-    public String verifyForm(@RequestParam(required = false) final String email, final Model model) {
+    public String verifyForm(final Model model) {
         model.addAttribute("pageTitle", "Επιβεβαίωση email");
-        if (email != null && !email.isBlank()) {
-            this.authService.deliveryStatus(email)
-                    .ifPresent(status -> model.addAttribute("delivery", status.name()));
-        }
         return "auth/verify";
     }
 
@@ -162,11 +154,16 @@ public class AuthMvcController {
         return "redirect:/verify";
     }
 
-    /** Η αποστολή γίνεται στο παρασκήνιο· το τελικό αποτέλεσμα το δείχνει η σελίδα /verify. */
+    /** Το αποτέλεσμα της αποστολής (SENT / UNCERTAIN / NOT_SENT) γίνεται μήνυμα στη σελίδα επιβεβαίωσης. */
     private static void addDeliveryMessage(final RegistrationResult result, final RedirectAttributes redirect) {
-        if (result.delivery() == EmailDeliveryStatus.QUEUED) {
-            redirect.addFlashAttribute("successMessage",
-                    "Στέλνουμε κωδικό επιβεβαίωσης στο " + result.email() + ". Θα φτάσει σε λίγα δευτερόλεπτα.");
+        if (result.delivery() == EmailDelivery.SENT) {
+            redirect.addFlashAttribute("successMessage", "Στείλαμε κωδικό επιβεβαίωσης στο " + result.email() + ".");
+        } else if (result.delivery() == EmailDelivery.UNCERTAIN) {
+            redirect.addFlashAttribute("infoMessage",
+                    "Το email μάλλον στάλθηκε, αλλά η επιβεβαίωση από τον πάροχο καθυστέρησε. Αν δεν έρθει σε λίγα λεπτά, ζητήστε νέο κωδικό.");
+        } else {
+            redirect.addFlashAttribute("errorMessage",
+                    "Ο λογαριασμός δημιουργήθηκε, αλλά το email δεν στάλθηκε. Πατήστε «Αποστολή νέου κωδικού».");
         }
     }
 }

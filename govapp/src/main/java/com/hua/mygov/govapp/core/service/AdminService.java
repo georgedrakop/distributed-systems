@@ -87,12 +87,7 @@ public class AdminService {
         Department d = new Department();
         d.setName(n);
         d.setDescription(trimToNull(description));
-        try {
-            // saveAndFlush: ταυτόχρονη δημιουργία με ίδιο όνομα σκάει εδώ (UNIQUE) και γίνεται 409, όχι 500 στο commit
-            return departmentRepository.saveAndFlush(d);
-        } catch (org.springframework.dao.DataIntegrityViolationException e) {
-            throw new ConflictException("Υπάρχει ήδη τμήμα με αυτό το όνομα.", e);
-        }
+        return departmentRepository.save(d);
     }
 
     @Transactional(readOnly = true)
@@ -303,16 +298,9 @@ public class AdminService {
     @Transactional
     public List<ServiceSchedule> setSchedule(Long adminId, Long departmentId, List<ScheduleEntryCommand> entries) {
         actors.requireRole(adminId, Role.ADMIN);
+        Department department = department(departmentId);
         List<ScheduleEntryCommand> list = entries == null ? List.of() : entries;
         validateSchedule(list);
-        if (departmentId == null) {
-            throw new BusinessRuleException("Επιλέξτε τμήμα.");
-        }
-        // Lock στο τμήμα πριν από DELETE + INSERT: δύο ταυτόχρονες αποθηκεύσεις ωραρίου γίνονται η μία μετά
-        // την άλλη. Χωρίς αυτό, το DELETE της δεύτερης δεν βλέπει τις γραμμές που μόλις έγραψε η πρώτη
-        // (READ COMMITTED) και το τμήμα θα κατέληγε με διπλό ωράριο.
-        Department department = departmentRepository.lockById(departmentId)
-                .orElseThrow(() -> new NotFoundException("Το τμήμα δεν βρέθηκε."));
 
         scheduleRepository.deleteByDepartmentId(departmentId);
         List<ServiceSchedule> saved = new ArrayList<>();
@@ -396,11 +384,7 @@ public class AdminService {
         if (cmd.role() == Role.EMPLOYEE) {
             u.setDepartment(department(cmd.departmentId())); // ΠΑ-01: ο υπάλληλος ανήκει σε ένα τμήμα
         }
-        try {
-            return userRepository.saveAndFlush(u); // ταυτόχρονη δημιουργία: το UNIQUE κρίνει -> 409
-        } catch (org.springframework.dao.DataIntegrityViolationException e) {
-            throw new ConflictException("Το email ή το όνομα χρήστη χρησιμοποιείται ήδη.", e);
-        }
+        return userRepository.save(u);
     }
 
     // ------------------------------------------------------------------ UC-16 στατιστικά
