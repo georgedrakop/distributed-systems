@@ -54,6 +54,7 @@ public class AuthMvcController {
     @GetMapping("/login")
     public String loginPage(@RequestParam(required = false) final String error,
                             @RequestParam(required = false) final String logout,
+                            @RequestParam(required = false) final String expired,
                             final Model model) {
         if (this.currentUserProvider.getCurrentUser().isPresent()) {
             return "redirect:/";
@@ -65,6 +66,10 @@ public class AuthMvcController {
         }
         if (logout != null) {
             model.addAttribute("infoMessage", "Αποσυνδεθήκατε.");
+        }
+        if (expired != null) {
+            // UiAccessDeniedHandler: η φόρμα στάλθηκε αφού είχε λήξει η συνεδρία
+            model.addAttribute("infoMessage", "Η σύνδεσή σας έληξε και η φόρμα δεν στάλθηκε. Συνδεθείτε ξανά.");
         }
         return "auth/login";
     }

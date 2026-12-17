@@ -31,6 +31,10 @@ spring:
       separator: "@@"
 
 server:
+  # Α5: όταν ένα upload ξεπερνά τα όρια, ο Tomcat «καταπίνει» το υπόλοιπο σώμα μέχρι αυτό το μέγεθος
+  # ώστε ο browser να δει το redirect με το μήνυμα. Με το προεπιλεγμένο 2MB έκλεινε τη σύνδεση (σελίδα σφάλματος δικτύου).
+  tomcat:
+    max-swallow-size: 50MB
   error:
     whitelabel:
       enabled: false

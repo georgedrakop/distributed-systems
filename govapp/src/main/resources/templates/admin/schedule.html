@@ -1,21 +1,24 @@
 <!DOCTYPE html>
 <html lang="el" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head('Ωράριο ' + ${department.name})}"></head>
-<!-- Model:
+<!-- AdminMvcController.scheduleForm → GET /admin/departments/{id}/schedule
+     Model:
      department  Department
      rows        7 γραμμές, μία ανά ημέρα: dayOfWeek (DayOfWeek), label ("Δευτέρα"), open (boolean),
                  openTime, closeTime (LocalTime), slotMinutes (int)
      POST /admin/departments/{id}/schedule
-        entries[i].dayOfWeek, entries[i].open, entries[i].openTime, entries[i].closeTime, entries[i].slotMinutes -->
+        entries[i].dayOfWeek, entries[i].open, entries[i].openTime, entries[i].closeTime, entries[i].slotMinutes
+     Ένα διάστημα ανά ημέρα. Κλειστή ημέρα (χωρίς τικ) δεν αποθηκεύεται. Σε σφάλμα η φόρμα ξαναδείχνεται με ό,τι γράφτηκε. -->
 <body>
-<header th:replace="~{fragments/layout :: header('admin-departments')}"></header>
+<header th:replace="~{fragments/layout :: header('admin')}"></header>
 
 <main id="main">
-    <a class="back" th:href="@{/admin/departments}" href="#">Τμήματα και ωράρια</a>
+    <a class="back" th:href="@{/admin#departments}" href="#">Τμήματα</a>
 
     <div class="page-head">
         <h1 th:text="'Ωράριο ραντεβού, ' + ${department.name}">Ωράριο ραντεβού, Δημοτολόγιο</h1>
-        <p>Οι πολίτες βλέπουν ελεύθερες ώρες μόνο τις ημέρες που είναι ανοιχτές. Η διάρκεια ορίζει κάθε πόσα λεπτά ξεκινά ραντεβού.</p>
+        <p>Οι πολίτες βλέπουν ελεύθερες ώρες μόνο τις ημέρες που είναι ανοιχτές. Η διάρκεια ορίζει κάθε πόσα λεπτά ξεκινά ραντεβού.
+            Η αλλαγή του ωραρίου δεν ακυρώνει ραντεβού που έχουν ήδη κλειστεί.</p>
     </div>
 
     <div th:replace="~{fragments/layout :: flash}"></div>
@@ -34,7 +37,7 @@
                 </tr>
                 </thead>
                 <tbody>
-                <tr th:each="row, it : ${rows}">
+                <tr th:each="row, it : ${rows}" th:classappend="${!row.open} ? 'is-muted'">
                     <th scope="row" th:text="${row.label}">Δευτέρα</th>
                     <td>
                         <input type="hidden" th:name="|entries[${it.index}].dayOfWeek|" th:value="${row.dayOfWeek}">
@@ -48,6 +51,9 @@
                                th:attr="aria-label='Ώρα λήξης ' + ${row.label}"></td>
                     <td>
                         <select th:name="|entries[${it.index}].slotMinutes|" th:attr="aria-label='Διάρκεια ' + ${row.label}">
+                            <!-- Τιμή εκτός λίστας (π.χ. 25'): να μην αλλάζει σιωπηλά με την αποθήκευση -->
+                            <option th:unless="${#lists.contains({10, 15, 20, 30, 45, 60}, row.slotMinutes)}"
+                                    th:value="${row.slotMinutes}" th:text="${row.slotMinutes} + ' λεπτά'" selected>25 λεπτά</option>
                             <option th:each="m : ${ {10, 15, 20, 30, 45, 60} }" th:value="${m}" th:text="${m} + ' λεπτά'"
                                     th:selected="${m == row.slotMinutes}">15 λεπτά</option>
                         </select>
@@ -64,7 +70,7 @@
         </div>
         <div class="actions">
             <button type="submit" class="button">Αποθήκευση ωραρίου</button>
-            <a class="button button--quiet" th:href="@{/admin/departments}" href="#">Ακύρωση</a>
+            <a class="button button--quiet" th:href="@{/admin#departments}" href="#">Ακύρωση</a>
         </div>
     </form>
 </main>

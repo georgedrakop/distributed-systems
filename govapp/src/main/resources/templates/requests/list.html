@@ -6,9 +6,9 @@
        applications   List<Application>        τα αιτήματα του πολίτη
        activeTypes    List<ApplicationType>    για την επιλογή υπηρεσίας
        submitForm     SubmitRequestForm        (applicationTypeId, description, idempotencyKey)
-       selectedType   ApplicationType | null   η υπηρεσία που διάλεξε ο πολίτης (?typeId=)       [προσθήκη, βλ. ΟΔΗΓΙΕΣ]
-       requirements   List<DocumentRequirement> | null  τα δικαιολογητικά της selectedType     [προσθήκη, βλ. ΟΔΗΓΙΕΣ]
-     Αν ο controller δεν στέλνει requirements, εμφανίζεται απλή φόρμα χωρίς αρχεία. -->
+       selectedType   ApplicationType | null   η υπηρεσία που διάλεξε ο πολίτης (?typeId=)
+       requirements   List<DocumentRequirement>  τα δικαιολογητικά της selectedType (κενή λίστα χωρίς επιλογή)
+     Η φόρμα έχει δύο βήματα: 1) επιλογή υπηρεσίας, 2) περιγραφή και δικαιολογητικά. -->
 <body>
 <header th:replace="~{fragments/layout :: header('requests')}"></header>
 
@@ -69,8 +69,8 @@
     <section id="new" class="section section--form" aria-labelledby="new-title">
         <h2 id="new-title">Νέο αίτημα</h2>
 
-        <!-- Α. Με δικαιολογητικά (ο controller στέλνει requirements): δύο βήματα -->
-        <ol class="steps" th:if="${requirements != null or selectedType != null}">
+        <!-- Δύο βήματα: επιλογή υπηρεσίας, μετά περιγραφή και δικαιολογητικά της υπηρεσίας -->
+        <ol class="steps">
             <li class="steps__item">
                 <h3>Υπηρεσία</h3>
                 <form class="form form--inline" th:action="@{/requests#new}" method="get">
@@ -128,32 +128,6 @@
                 </form>
             </li>
         </ol>
-
-        <!-- Β. Χωρίς requirements από τον controller: μία φόρμα χωρίς αρχεία -->
-        <form class="form" th:unless="${requirements != null or selectedType != null}"
-              th:action="@{/requests}" th:object="${submitForm}" method="post"
-              enctype="multipart/form-data" novalidate>
-            <input type="hidden" name="idempotencyKey" th:value="${submitForm.idempotencyKey}">
-            <div class="field" th:classappend="${#fields.hasErrors('applicationTypeId')} ? 'field--invalid'">
-                <label for="applicationTypeId">Υπηρεσία</label>
-                <span class="error" th:if="${#fields.hasErrors('applicationTypeId')}" th:errors="*{applicationTypeId}">Σφάλμα</span>
-                <select id="applicationTypeId" name="applicationTypeId">
-                    <option value="">Επιλέξτε υπηρεσία</option>
-                    <option th:each="t : ${activeTypes}" th:value="${t.id}" th:text="${t.name}"
-                            th:selected="${t.id == submitForm.applicationTypeId}">Βεβαίωση μόνιμης κατοικίας</option>
-                </select>
-            </div>
-            <div class="field" th:classappend="${#fields.hasErrors('description')} ? 'field--invalid'">
-                <label for="description-simple">Περιγραφή</label>
-                <span class="error" th:if="${#fields.hasErrors('description')}" th:errors="*{description}">Σφάλμα</span>
-                <textarea id="description-simple" name="description" maxlength="2000"
-                          th:text="${submitForm.description}"></textarea>
-            </div>
-            <p class="hint">Τα δικαιολογητικά τα ανεβάζετε από τη σελίδα του αιτήματος, αφού υποβληθεί.</p>
-            <div class="actions">
-                <button type="submit" class="button">Υποβολή αιτήματος</button>
-            </div>
-        </form>
     </section>
 </main>
 

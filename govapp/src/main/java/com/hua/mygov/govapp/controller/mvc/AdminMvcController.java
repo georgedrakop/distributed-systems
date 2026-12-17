@@ -2,6 +2,7 @@ package com.hua.mygov.govapp.controller.mvc;
 
 import com.hua.mygov.govapp.core.model.entity.ApplicationType;
 import com.hua.mygov.govapp.core.model.entity.Department;
+import com.hua.mygov.govapp.core.model.entity.ServiceSchedule;
 import com.hua.mygov.govapp.core.model.entity.User;
 import com.hua.mygov.govapp.core.model.enums.Role;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
@@ -11,6 +12,7 @@ import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ApplicationTypeCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.RequirementCommand;
+import com.hua.mygov.govapp.core.service.model.ServiceCommands.ScheduleEntryCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.MitosImportResult;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.StaffAccountCommand;
 import jakarta.validation.Valid;
@@ -20,6 +22,14 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -35,6 +45,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 /**
  * MVC Controller διαχείρισης: στατιστικά, υπηρεσίες, τμήματα, λογαριασμοί προσωπικού (admin/dashboard)
  * και επεξεργασία υπηρεσίας με τα δικαιολογητικά της (admin/type-form). Μόνο για ROLE_ADMIN.
+ * Ωράριο ραντεβού ανά τμήμα: admin/schedule (UC-15).
  * Τα σφάλματα των απλών POST (409, 400, 503) τα χειρίζεται το MvcExceptionControllerAdvice:
  * flash μήνυμα και επιστροφή στη σελίδα που έκανε το POST.
  */
@@ -225,6 +236,139 @@ public class AdminMvcController {
             this.populateDashboard(model);
             return "admin/dashboard";
         }
+    }
+
+    // ------------------------------------------------------------------ Ωράριο ραντεβού τμήματος (UC-15)
+
+    /** Προεπιλογές για ημέρα χωρίς ωράριο, ώστε ο admin να τη «ανοίγει» με ένα κλικ. */
+    static final LocalTime DEFAULT_OPEN = LocalTime.of(9, 0);
+    static final LocalTime DEFAULT_CLOSE = LocalTime.of(13, 0);
+    static final int DEFAULT_SLOT_MINUTES = 30;
+
+    /** Μία γραμμή του admin/schedule.html (μία ανά ημέρα, Δευτέρα έως Κυριακή). */
+    public record ScheduleRow(DayOfWeek dayOfWeek, String label, boolean open,
+                              LocalTime openTime, LocalTime closeTime, int slotMinutes) {}
+
+    /** Ό,τι στέλνει η φόρμα: entries[i].dayOfWeek, .open, .openTime, .closeTime, .slotMinutes. */
+    public static class ScheduleForm {
+        private List<ScheduleEntryForm> entries = new ArrayList<>();
+
+        public List<ScheduleEntryForm> getEntries() {
+            return this.entries;
+        }
+
+        public void setEntries(final List<ScheduleEntryForm> entries) {
+            this.entries = entries == null ? new ArrayList<>() : entries;
+        }
+    }
+
+    /** Μία ημέρα της φόρμας. Κλειστή ημέρα (open = false) δεν αποθηκεύεται, ό,τι ώρες κι αν έχει. */
+    public static class ScheduleEntryForm {
+        private DayOfWeek dayOfWeek;
+        private boolean open;
+        @DateTimeFormat(pattern = "HH:mm")
+        private LocalTime openTime;
+        @DateTimeFormat(pattern = "HH:mm")
+        private LocalTime closeTime;
+        private Integer slotMinutes;
+
+        public DayOfWeek getDayOfWeek() { return this.dayOfWeek; }
+        public void setDayOfWeek(final DayOfWeek dayOfWeek) { this.dayOfWeek = dayOfWeek; }
+        public boolean isOpen() { return this.open; }
+        public void setOpen(final boolean open) { this.open = open; }
+        public LocalTime getOpenTime() { return this.openTime; }
+        public void setOpenTime(final LocalTime openTime) { this.openTime = openTime; }
+        public LocalTime getCloseTime() { return this.closeTime; }
+        public void setCloseTime(final LocalTime closeTime) { this.closeTime = closeTime; }
+        public Integer getSlotMinutes() { return this.slotMinutes; }
+        public void setSlotMinutes(final Integer slotMinutes) { this.slotMinutes = slotMinutes; }
+    }
+
+    @GetMapping("/departments/{id}/schedule")
+    public String scheduleForm(@PathVariable final Long id, final Model model) {
+        final Department department = this.adminService.getDepartment(id);
+        final List<ServiceSchedule> schedule = this.adminService.getSchedule(id);
+        final Map<DayOfWeek, List<ServiceSchedule>> byDay = schedule.stream()
+                .collect(Collectors.groupingBy(ServiceSchedule::getDayOfWeek));
+        final List<ScheduleRow> rows = new ArrayList<>();
+        for (final DayOfWeek day : DayOfWeek.values()) {
+            final List<ServiceSchedule> intervals = byDay.getOrDefault(day, List.of());
+            if (intervals.isEmpty()) {
+                rows.add(closedRow(day));
+            } else {
+                final ServiceSchedule first = intervals.get(0); // ταξινομημένα κατά ώρα έναρξης
+                rows.add(new ScheduleRow(day, AdminService.dayLabel(day), true,
+                        first.getOpenTime(), first.getCloseTime(), first.getSlotMinutes()));
+            }
+        }
+        if (byDay.values().stream().anyMatch(list -> list.size() > 1)) {
+            model.addAttribute("infoMessage", "Κάποιες ημέρες έχουν περισσότερα από ένα διαστήματα. Η φόρμα δείχνει "
+                    + "το πρώτο· με την αποθήκευση κρατιέται ένα διάστημα ανά ημέρα.");
+        }
+        this.populateSchedule(model, department, rows);
+        return "admin/schedule";
+    }
+
+    @PostMapping("/departments/{id}/schedule")
+    public String saveSchedule(@PathVariable final Long id,
+                               @ModelAttribute("scheduleForm") final ScheduleForm form,
+                               final BindingResult bindingResult,
+                               final RedirectAttributes redirect,
+                               final Model model) {
+        final long adminId = this.currentUserProvider.requiredAdminId();
+        final Department department = this.adminService.getDepartment(id);
+        if (bindingResult.hasErrors()) {
+            model.addAttribute("errorMessage", "Ελέγξτε τις ώρες: γράψτε τις στη μορφή ΩΩ:ΛΛ (π.χ. 09:00).");
+            this.populateSchedule(model, department, rowsFrom(form));
+            return "admin/schedule";
+        }
+        final List<ScheduleEntryCommand> entries = form.getEntries().stream()
+                .filter(e -> e.isOpen() && e.getDayOfWeek() != null)
+                .map(e -> new ScheduleEntryCommand(e.getDayOfWeek(), e.getOpenTime(), e.getCloseTime(),
+                        e.getSlotMinutes() == null ? 0 : e.getSlotMinutes()))
+                .toList();
+        try {
+            this.adminService.setSchedule(adminId, id, entries);
+        } catch (BusinessRuleException e) {
+            // Τίποτα δεν αποθηκεύτηκε (μία συναλλαγή). Ξαναδείχνουμε τη φόρμα με ό,τι έγραψε ο admin.
+            model.addAttribute("errorMessage", e.getMessage() + " Το ωράριο δεν άλλαξε.");
+            this.populateSchedule(model, department, rowsFrom(form));
+            return "admin/schedule";
+        }
+        redirect.addFlashAttribute("successMessage", entries.isEmpty()
+                ? "Το τμήμα «" + department.getName() + "» δεν δέχεται πλέον ραντεβού (όλες οι ημέρες κλειστές)."
+                : "Το ωράριο του τμήματος «" + department.getName() + "» αποθηκεύτηκε.");
+        return "redirect:/admin/departments/" + id + "/schedule";
+    }
+
+    /** Οι γραμμές όπως τις έστειλε ο admin, για να μη χαθεί τίποτα όταν ξαναδείχνουμε τη φόρμα μετά από σφάλμα. */
+    static List<ScheduleRow> rowsFrom(final ScheduleForm form) {
+        final Map<DayOfWeek, ScheduleEntryForm> sent = form.getEntries().stream()
+                .filter(e -> e.getDayOfWeek() != null)
+                .collect(Collectors.toMap(ScheduleEntryForm::getDayOfWeek, Function.identity(), (a, b) -> a));
+        final List<ScheduleRow> rows = new ArrayList<>();
+        for (final DayOfWeek day : DayOfWeek.values()) {
+            final ScheduleEntryForm e = sent.get(day);
+            if (e == null) {
+                rows.add(closedRow(day));
+            } else {
+                rows.add(new ScheduleRow(day, AdminService.dayLabel(day), e.isOpen(),
+                        e.getOpenTime() != null ? e.getOpenTime() : DEFAULT_OPEN,
+                        e.getCloseTime() != null ? e.getCloseTime() : DEFAULT_CLOSE,
+                        e.getSlotMinutes() != null ? e.getSlotMinutes() : DEFAULT_SLOT_MINUTES));
+            }
+        }
+        return rows;
+    }
+
+    private static ScheduleRow closedRow(final DayOfWeek day) {
+        return new ScheduleRow(day, AdminService.dayLabel(day), false, DEFAULT_OPEN, DEFAULT_CLOSE, DEFAULT_SLOT_MINUTES);
+    }
+
+    private void populateSchedule(final Model model, final Department department, final List<ScheduleRow> rows) {
+        model.addAttribute("pageTitle", "Ωράριο " + department.getName());
+        model.addAttribute("department", department);
+        model.addAttribute("rows", rows);
     }
 
     private void populateTypeForm(final Model model, final long adminId, final ApplicationType type) {
