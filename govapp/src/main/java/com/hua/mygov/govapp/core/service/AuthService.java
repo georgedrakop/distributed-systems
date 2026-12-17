@@ -1,7 +1,6 @@
 package com.hua.mygov.govapp.core.service;
 
 import com.hua.mygov.govapp.core.model.entity.User;
-import com.hua.mygov.govapp.core.model.enums.EmailDeliveryStatus;
 import com.hua.mygov.govapp.core.model.enums.Role;
 import com.hua.mygov.govapp.core.model.enums.UserStatus;
 import com.hua.mygov.govapp.core.model.repository.UserRepository;
@@ -10,13 +9,16 @@ import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.RegisterCommand;
+import com.hua.mygov.govapp.core.service.model.ServiceResults.EmailDelivery;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.RegistrationResult;
-import com.hua.mygov.govapp.core.service.model.VerificationCodeIssued;
+import com.hua.mygov.govapp.integration.exception.RemoteRejectedException;
+import com.hua.mygov.govapp.integration.exception.RemoteUnavailableException;
+import com.hua.mygov.govapp.integration.exception.RemoteUncertainException;
 import com.hua.mygov.govapp.integration.ports.EmailVerificationPort;
+import com.hua.mygov.govapp.integration.ports.emailSentPort;
 import org.apache.commons.validator.routines.EmailValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -29,16 +31,15 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
-import java.util.Optional;
 
 /**
  * UC-01 Εγγραφή και UC-02 Σύνδεση.
  * <p>
- * Σειρά βημάτων (D5): GET AbstractAPI (σύγχρονα, γιατί η απάντηση αποφασίζει) -> TX-4 (INSERT user PENDING,
- * email_delivery = QUEUED, δημοσίευση {@link VerificationCodeIssued}) -> commit -> απάντηση στον χρήστη.
- * Το POST στο Gmail γίνεται ΑΣΥΓΧΡΟΝΑ από τον {@link VerificationEmailListener}, σε thread του
- * externalCallsExecutor, μόνο μετά το commit. Το αποτέλεσμα (SENT/UNCERTAIN/NOT_SENT) γράφεται στον χρήστη και
- * φαίνεται στη σελίδα /verify. Μετά από timeout του Gmail (D6a) το POST ΔΕΝ επαναλαμβάνεται αυτόματα.
+ * Σειρά βημάτων (D5): GET AbstractAPI -> TX-4 (INSERT user PENDING) -> commit -> POST Gmail.
+ * Οι εξωτερικές κλήσεις γίνονται ΕΚΤΟΣ συναλλαγής (TransactionTemplate), ώστε ένα αργό Gmail να μην
+ * κρατά σύνδεση της βάσης και ώστε το commit να μην εξαρτάται από το αν στάλθηκε το email.
+ * Μετά από timeout του Gmail (D6a) ο λογαριασμός μένει PENDING και ο χρήστης ζητά επαναποστολή·
+ * το POST ΔΕΝ επαναλαμβάνεται αυτόματα.
  */
 @Service
 public class AuthService {
@@ -51,22 +52,22 @@ public class AuthService {
 
     private final UserRepository userRepository;
     private final EmailVerificationPort emailVerificationPort;
+    private final emailSentPort emailSender;
     private final PasswordEncoder passwordEncoder;
-    private final ApplicationEventPublisher events;
     private final TransactionTemplate tx;
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
     public AuthService(UserRepository userRepository,
                        EmailVerificationPort emailVerificationPort,
+                       emailSentPort emailSender,
                        PasswordEncoder passwordEncoder,
                        PlatformTransactionManager transactionManager,
-                       ApplicationEventPublisher events,
                        Clock clock) {
         this.userRepository = userRepository;
         this.emailVerificationPort = emailVerificationPort;
+        this.emailSender = emailSender;
         this.passwordEncoder = passwordEncoder;
-        this.events = events;
         this.tx = new TransactionTemplate(transactionManager);
         this.clock = clock;
     }
@@ -95,7 +96,7 @@ public class AuthService {
             throw new BusinessRuleException("Το email δεν φαίνεται να υπάρχει ή δεν μπορεί να παραδοθεί."); // T02
         }
 
-        // 2. TX-4: το INSERT και η δημοσίευση του event (ο listener τρέχει μόνο μετά το commit)
+        // 2. TX-4: μόνο το INSERT
         int code = newCode();
         User saved;
         try {
@@ -108,60 +109,41 @@ public class AuthService {
                 u.setStatus(UserStatus.PENDING);
                 u.setCreatedAt(clock.instant());
                 applyNewCode(u, code);
-                User stored = userRepository.saveAndFlush(u);
-                events.publishEvent(new VerificationCodeIssued(stored.getId(), stored.getEmail(), code));
-                return stored;
+                return userRepository.saveAndFlush(u);
             });
         } catch (DataIntegrityViolationException e) {
             // Ταυτόχρονη εγγραφή με ίδιο email/username: το UNIQUE της βάσης κρίνει
             throw new ConflictException("Το email ή το όνομα χρήστη χρησιμοποιείται ήδη.", e);
         }
 
-        // 3. Το POST στο Gmail γίνεται ασύγχρονα μετά το commit· ο χρήστης δεν το περιμένει
-        return queued(saved);
+        // 3. POST Gmail ΜΕΤΑ το commit
+        return sendCode(saved, code);
     }
 
-    /**
-     * UC-01 επαναποστολή (D6a). Ο νέος κωδικός ακυρώνει τον παλιό. Lock στη γραμμή του χρήστη, ώστε δύο
-     * ταυτόχρονες επαναποστολές να σειριοποιούνται και να ισχύει πάντα ο κωδικός του τελευταίου email.
-     */
+    /** UC-01 επαναποστολή (D6a). Ο νέος κωδικός ακυρώνει τον παλιό. */
     public RegistrationResult resendCode(String rawEmail) {
         String email = normalizeEmail(rawEmail);
         int code = newCode();
         User user = tx.execute(status -> {
-            User u = userRepository.findByEmailForUpdate(email)
+            User u = userRepository.findByEmailIgnoreCase(email)
                     .orElseThrow(() -> new NotFoundException("Δεν υπάρχει εκκρεμής εγγραφή για αυτό το email."));
             if (u.getStatus() == UserStatus.ACTIVE) {
                 throw new ConflictException("Ο λογαριασμός είναι ήδη ενεργός.");
             }
             applyNewCode(u, code);
-            User stored = userRepository.save(u);
-            events.publishEvent(new VerificationCodeIssued(stored.getId(), stored.getEmail(), code));
-            return stored;
+            return userRepository.save(u);
         });
-        return queued(user);
-    }
-
-    /**
-     * Κατάσταση της τελευταίας αποστολής κωδικού για εκκρεμή λογαριασμό (για τη σελίδα /verify).
-     * Κενό αν το email δεν αντιστοιχεί σε λογαριασμό που περιμένει επαλήθευση.
-     */
-    @Transactional(readOnly = true)
-    public Optional<EmailDeliveryStatus> deliveryStatus(String rawEmail) {
-        return userRepository.findByEmailIgnoreCase(normalizeEmail(rawEmail))
-                .filter(u -> u.getStatus() == UserStatus.PENDING)
-                .map(User::getEmailDelivery);
+        return sendCode(user, code);
     }
 
     /**
      * UC-01 επαλήθευση. noRollbackFor: ο μετρητής αποτυχημένων προσπαθειών πρέπει να αποθηκευτεί ΚΑΙ όταν
      * πετάμε BusinessRuleException, αλλιώς η απαγόρευση μετά από 5 προσπάθειες δεν θα ίσχυε ποτέ.
-     * SELECT ... FOR UPDATE: παράλληλες προσπάθειες σειριοποιούνται, άρα το όριο των 5 δεν ξεπερνιέται.
      */
     @Transactional(noRollbackFor = BusinessRuleException.class)
     public User verify(String rawEmail, String code) {
         String email = normalizeEmail(rawEmail);
-        User user = userRepository.findByEmailForUpdate(email)
+        User user = userRepository.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new BusinessRuleException("Λάθος ή ληγμένος κωδικός."));
         if (user.getStatus() == UserStatus.ACTIVE) {
             throw new ConflictException("Ο λογαριασμός είναι ήδη ενεργός.");
@@ -209,17 +191,30 @@ public class AuthService {
 
     // ------------------------------------------------------------------ βοηθητικά
 
-    private static RegistrationResult queued(User user) {
-        return new RegistrationResult(user.getId(), user.getEmail(), EmailDeliveryStatus.QUEUED,
-                "Στέλνουμε κωδικό επαλήθευσης στο email σας.");
+    private RegistrationResult sendCode(User user, int code) {
+        try {
+            emailSender.sendEmail(user.getEmail(), code);
+            return new RegistrationResult(user.getId(), user.getEmail(), EmailDelivery.SENT,
+                    "Στάλθηκε κωδικός επαλήθευσης στο email σας.");
+        } catch (RemoteUncertainException e) {
+            // D6a: το email ΜΠΟΡΕΙ να έχει σταλεί. Δεν το ξαναστέλνουμε αυτόματα.
+            log.warn("Αβέβαιη αποστολή κωδικού για user {}", user.getId());
+            return new RegistrationResult(user.getId(), user.getEmail(), EmailDelivery.UNCERTAIN,
+                    "Η αποστολή δεν επιβεβαιώθηκε. Ελέγξτε τα εισερχόμενα ή ζητήστε νέο κωδικό.");
+        } catch (RemoteUnavailableException | RemoteRejectedException e) {
+            log.warn("Αποτυχία αποστολής κωδικού για user {}: {}", user.getId(), e.getMessage());
+            return new RegistrationResult(user.getId(), user.getEmail(), EmailDelivery.NOT_SENT,
+                    "Ο λογαριασμός δημιουργήθηκε, αλλά το email δεν στάλθηκε. Ζητήστε νέο κωδικό σε λίγο.");
+        } catch (IllegalArgumentException e) {
+            // Ο έλεγχος της emailSentPort (μορφή/παραδοσιμότητα) απέρριψε τη διεύθυνση
+            throw new BusinessRuleException(e.getMessage());
+        }
     }
 
     private void applyNewCode(User u, int code) {
         u.setVerificationCodeHash(passwordEncoder.encode(String.valueOf(code)));
         u.setVerificationExpiresAt(Instant.now(clock).plus(CODE_TTL));
         u.setVerificationAttempts(0);
-        u.setEmailDelivery(EmailDeliveryStatus.QUEUED);
-        u.setEmailDeliveryAt(clock.instant());
     }
 
     private int newCode() {

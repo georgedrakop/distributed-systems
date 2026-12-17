@@ -3,6 +3,7 @@ package com.hua.mygov.govapp.integration.adapters.email;
 import com.hua.mygov.govapp.integration.exception.RemoteRejectedException;
 import com.hua.mygov.govapp.integration.exception.RemoteUncertainException;
 import com.hua.mygov.govapp.integration.exception.RemoteUnavailableException;
+import com.hua.mygov.govapp.integration.ports.EmailVerificationPort;
 import com.hua.mygov.govapp.integration.ports.emailSentPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,13 +24,8 @@ import java.util.Map;
 @Component
 public class Gmail extends emailSentPort {
     private static final Logger log = LoggerFactory.getLogger(Gmail.class);
-
-    // Προεπιλογή τα πραγματικά endpoints της Google· ρυθμίζονται ώστε τα tests (WireMock) να τα αντικαθιστούν
-    @Value("${GOOGLE_TOKEN_URL:https://oauth2.googleapis.com/token}")
-    private String tokenUrl;
-
-    @Value("${GMAIL_SEND_URL:https://gmail.googleapis.com/gmail/v1/users/me/messages/send}")
-    private String GmailUrl;
+    private static final String tokenUrl = "https://oauth2.googleapis.com/token";
+    private static final String GmailUrl = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send";
 
     private final RestTemplate restTemplate;
 
@@ -46,7 +42,8 @@ public class Gmail extends emailSentPort {
     private String cachedAccessToken;
     private long expTime = 0;
 
-    public Gmail(RestTemplate restTemplate) {
+    public Gmail(RestTemplate restTemplate, EmailVerificationPort emailVerificationPort) {
+        super(emailVerificationPort);
         this.restTemplate = restTemplate;
     }
 

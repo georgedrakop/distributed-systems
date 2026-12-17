@@ -12,8 +12,6 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
-import org.springframework.data.jpa.repository.Modifying;
-
 
 import java.time.Instant;
 import java.util.List;
@@ -116,14 +114,4 @@ public interface ApplicationRepository extends JpaRepository<Application, Long> 
 
     @Query("select a.submittedAt, a.decidedAt from Application a where a.decidedAt is not null")
     List<Object[]> findDecisionTimes();
-
-    @Modifying
-    @Query("""
-       update Application a
-       set a.overdue = true
-       where a.id in :ids
-         and a.status = com.hua.mygov.govapp.core.model.enums.Applicationstatus.PENDING
-         and a.overdue = false
-       """)
-    int markOverdue(@Param("ids") List<Long> ids);
 }
