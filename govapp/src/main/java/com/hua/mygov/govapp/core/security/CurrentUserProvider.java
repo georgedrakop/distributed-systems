@@ -20,7 +20,6 @@ public final class CurrentUserProvider {
     private final UserRepository userRepository;
 
     public CurrentUserProvider(final UserRepository userRepository) {
-        if (userRepository == null) throw new NullPointerException();
         this.userRepository = userRepository;
     }
 

@@ -431,15 +431,13 @@ public class RequestService {
     @Transactional
     public int markOverdueApplications() {
         Instant now = clock.instant();
-        int marked = 0;
-        for (Application app : applicationRepository.findByStatusAndOverdueFalse(Applicationstatus.PENDING)) {
-            Instant deadline = app.getSubmittedAt().plus(Duration.ofDays(app.getApplicationtype().getDeadlineDays()));
-            if (now.isAfter(deadline)) {
-                app.setOverdue(true);
-                marked++;
-            }
-        }
-        return marked;
+        List<Long> expired = applicationRepository.findByStatusAndOverdueFalse(Applicationstatus.PENDING).stream()
+                .filter(app -> now.isAfter(app.getSubmittedAt()
+                        .plus(Duration.ofDays(app.getApplicationtype().getDeadlineDays()))))
+                .map(Application::getId)
+                .toList();
+        // Bulk UPDATE μόνο της στήλης overdue, με επανέλεγχο status = PENDING μέσα στη βάση (όχι dirty checking)
+        return expired.isEmpty() ? 0 : applicationRepository.markOverdue(expired);
     }
 
     // ================================================================== βοηθητικά

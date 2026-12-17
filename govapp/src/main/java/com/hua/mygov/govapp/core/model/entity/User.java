@@ -1,5 +1,6 @@
 package com.hua.mygov.govapp.core.model.entity;
 
+import com.hua.mygov.govapp.core.model.enums.EmailDeliveryStatus;
 import com.hua.mygov.govapp.core.model.enums.Role;
 import com.hua.mygov.govapp.core.model.enums.UserStatus;
 import jakarta.persistence.*;
@@ -42,6 +43,12 @@ public class User {
     private String verificationCodeHash;
     private Instant verificationExpiresAt;
     private int verificationAttempts;
+
+    // Ασύγχρονη αποστολή του κωδικού: QUEUED στη συναλλαγή της εγγραφής, μετά SENT/UNCERTAIN/NOT_SENT
+    @Enumerated(EnumType.STRING)
+    @Column(name = "email_delivery", length = 20)
+    private EmailDeliveryStatus emailDelivery;
+    private Instant emailDeliveryAt;
 
     private Instant createdAt;
 
@@ -120,6 +127,22 @@ public class User {
 
     public void setVerificationAttempts(int verificationAttempts) {
         this.verificationAttempts = verificationAttempts;
+    }
+
+    public EmailDeliveryStatus getEmailDelivery() {
+        return emailDelivery;
+    }
+
+    public void setEmailDelivery(EmailDeliveryStatus emailDelivery) {
+        this.emailDelivery = emailDelivery;
+    }
+
+    public Instant getEmailDeliveryAt() {
+        return emailDeliveryAt;
+    }
+
+    public void setEmailDeliveryAt(Instant emailDeliveryAt) {
+        this.emailDeliveryAt = emailDeliveryAt;
     }
 
     public Instant getCreatedAt() {

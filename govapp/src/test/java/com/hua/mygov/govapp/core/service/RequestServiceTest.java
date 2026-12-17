@@ -106,8 +106,7 @@ class RequestServiceTest {
 
     @Test
     void submit_fakePdf_isRejected() {
-        FileUpload fake = new FileUpload("x.pdf", "application/pdf", "not a pdf".getBytes().length, "not a pdf".getBytes(), "Ταυτότητα");
-        assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(fake), null)))
+        FileUpload fake = new FileUpload("x.pdf", "application/pdf", "not a pdf".getBytes().length, "not a pdf".getBytes(), "Ταυτότητα");        assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(fake), null)))
                 .isInstanceOf(BusinessRuleException.class);
     }
 
@@ -282,10 +281,22 @@ class RequestServiceTest {
         Application recent = application(2, citizen, type, Applicationstatus.PENDING);
         recent.setSubmittedAt(Instant.parse("2026-12-05T10:00:00Z"));
         when(applications.findByStatusAndOverdueFalse(Applicationstatus.PENDING)).thenReturn(List.of(late, recent));
+        when(applications.markOverdue(List.of(1L))).thenReturn(1);
 
         assertThat(service.markOverdueApplications()).isEqualTo(1);
-        assertThat(late.isOverdue()).isTrue();
-        assertThat(recent.isOverdue()).isFalse();
+        // μόνο το εκπρόθεσμο πηγαίνει στο bulk UPDATE· τα entities δεν αλλάζουν (όχι dirty checking, Π2)
+        verify(applications).markOverdue(List.of(1L));
+        assertThat(late.isOverdue()).isFalse();
+    }
+
+    @Test
+    void markOverdue_nothingExpired_noUpdate() {
+        Application recent = application(2, citizen, type, Applicationstatus.PENDING);
+        recent.setSubmittedAt(Instant.parse("2026-12-05T10:00:00Z"));
+        when(applications.findByStatusAndOverdueFalse(Applicationstatus.PENDING)).thenReturn(List.of(recent));
+
+        assertThat(service.markOverdueApplications()).isZero();
+        verify(applications, never()).markOverdue(any());
     }
 
     // ------------------------------------------------------------------ βοηθητικά
@@ -295,8 +306,7 @@ class RequestServiceTest {
     }
 
     private static FileUpload pdf(String documentType) {
-        return new FileUpload("doc.pdf", "application/pdf", PDF.length, PDF, documentType);
-    }
+        return new FileUpload("doc.pdf", "application/pdf", PDF.length, PDF, documentType);    }
 
     private DocumentRequirement requirement(String name, boolean mandatory) {
         DocumentRequirement r = new DocumentRequirement();
