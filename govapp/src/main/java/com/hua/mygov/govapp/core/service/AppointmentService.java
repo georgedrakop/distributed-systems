@@ -163,11 +163,16 @@ public class AppointmentService {
         return appointmentRepository.findByUserIdOrderByDateDescStartTimeDesc(citizenId);
     }
 
-    /** UC-07 ακύρωση από πολίτη. Ξένο -> 404 (T14). Μόνο μελλοντικό SCHEDULED. */
+    /**
+     * UC-07 ακύρωση από πολίτη. Ξένο -> 404 (T14). Μόνο μελλοντικό SCHEDULED.
+     * SELECT ... FOR UPDATE όπως στις ενέργειες του υπαλλήλου, ώστε ταυτόχρονη ακύρωση από πολίτη και
+     * υπάλληλο να σειριοποιείται: ο δεύτερος βλέπει CANCELLED και παίρνει 409 αντί να σβήσει τα στοιχεία του πρώτου.
+     */
     @Transactional
     public Appointment cancelByCitizen(Long citizenId, Long appointmentId) {
         actors.requireRole(citizenId, Role.CITIZEN);
-        Appointment a = appointmentRepository.findByIdAndUserId(appointmentId, citizenId)
+        Appointment a = appointmentRepository.findByIdForUpdate(appointmentId)
+                .filter(x -> x.getUser() != null && citizenId.equals(x.getUser().getId()))
                 .orElseThrow(() -> new NotFoundException("Το ραντεβού δεν βρέθηκε."));
         requireScheduled(a);
         if (!startOf(a).isAfter(LocalDateTime.now(clock))) {

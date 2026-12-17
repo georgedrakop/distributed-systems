@@ -1,6 +1,7 @@
 package com.hua.mygov.govapp.core.service;
 
 import com.hua.mygov.govapp.core.model.entity.User;
+import com.hua.mygov.govapp.core.model.enums.EmailDeliveryStatus;
 import com.hua.mygov.govapp.core.model.enums.Role;
 import com.hua.mygov.govapp.core.model.enums.UserStatus;
 import com.hua.mygov.govapp.core.model.repository.UserRepository;
@@ -8,14 +9,13 @@ import com.hua.mygov.govapp.core.service.exception.AuthenticationFailedException
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.RegisterCommand;
-import com.hua.mygov.govapp.core.service.model.ServiceResults.EmailDelivery;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.RegistrationResult;
+import com.hua.mygov.govapp.core.service.model.VerificationCodeIssued;
 import com.hua.mygov.govapp.integration.exception.RemoteUnavailableException;
-import com.hua.mygov.govapp.integration.exception.RemoteUncertainException;
 import com.hua.mygov.govapp.integration.ports.EmailVerificationPort;
-import com.hua.mygov.govapp.integration.ports.emailSentPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -36,7 +36,7 @@ class AuthServiceTest {
 
     UserRepository users = mock(UserRepository.class);
     EmailVerificationPort verifier = mock(EmailVerificationPort.class);
-    emailSentPort sender = mock(emailSentPort.class);
+    ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
     PasswordEncoder encoder = new BCryptPasswordEncoder(4); // γρήγορο για tests
     PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
     Clock clock = Clock.fixed(Instant.parse("2026-12-07T10:00:00Z"), ZoneId.of("Europe/Athens"));
@@ -46,7 +46,7 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AuthService(users, verifier, sender, encoder, txManager, clock);
+        service = new AuthService(users, verifier, encoder, txManager, events, clock);
         when(users.findByEmailIgnoreCase(anyString())).thenReturn(Optional.empty());
         when(users.saveAndFlush(any())).thenAnswer(inv -> withId(inv.getArgument(0, User.class), 1));
     }
@@ -57,7 +57,7 @@ class AuthServiceTest {
         when(users.findByEmailIgnoreCase("maria@example.com")).thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> service.register(cmd)).isInstanceOf(ConflictException.class);
-        verifyNoInteractions(verifier, sender);
+        verifyNoInteractions(verifier, events);
     }
 
     @Test
@@ -77,30 +77,41 @@ class AuthServiceTest {
     }
 
     @Test
-    void register_success_storesPendingWithHashedCode_andSendsAfterCommit() { // D5
+    void register_success_storesPendingQueued_publishesEventInsideTx_doesNotWaitForGmail() { // D5
         when(verifier.isDeliverable(anyString())).thenReturn(true);
 
         RegistrationResult result = service.register(cmd);
 
-        assertThat(result.delivery()).isEqualTo(EmailDelivery.SENT);
-        var inOrder = inOrder(verifier, users, txManager, sender);
-        inOrder.verify(verifier).isDeliverable("maria@example.com");
+        // Η εγγραφή απαντά χωρίς να περιμένει το Gmail: η αποστολή γίνεται ασύγχρονα μετά το commit
+        assertThat(result.delivery()).isEqualTo(EmailDeliveryStatus.QUEUED);
+        var inOrder = inOrder(verifier, users, events, txManager);
+        inOrder.verify(verifier).isDeliverable("maria@example.com"); // ΕΝΑ GET στο AbstractAPI (Π4)
         inOrder.verify(users).saveAndFlush(argThat(u -> u.getStatus() == UserStatus.PENDING
-                && u.getRole() == Role.CITIZEN && u.getVerificationCodeHash() != null));
-        inOrder.verify(txManager).commit(any());
-        inOrder.verify(sender).sendEmail(eq("maria@example.com"), anyInt());
+                && u.getRole() == Role.CITIZEN && u.getVerificationCodeHash() != null
+                && u.getEmailDelivery() == EmailDeliveryStatus.QUEUED));
+        inOrder.verify(events).publishEvent(argThat((Object e) -> e instanceof VerificationCodeIssued v
+                && v.userId() == 1L && v.email().equals("maria@example.com")));
+        inOrder.verify(txManager).commit(any()); // το event δημοσιεύεται ΜΕΣΑ στη συναλλαγή
+        verify(verifier, times(1)).isDeliverable(anyString());
     }
 
     @Test
-    void register_gmailTimeout_isUncertain_accountKept_noAutomaticRetry() { // T03 / D6a
+    void register_eventCarriesTheCodeWhoseHashIsStored() {
         when(verifier.isDeliverable(anyString())).thenReturn(true);
-        doThrow(new RemoteUncertainException("timeout", null)).when(sender).sendEmail(anyString(), anyInt());
+        var stored = new java.util.concurrent.atomic.AtomicReference<User>();
+        when(users.saveAndFlush(any())).thenAnswer(inv -> {
+            User u = withId(inv.getArgument(0, User.class), 1);
+            stored.set(u);
+            return u;
+        });
+        var event = org.mockito.ArgumentCaptor.forClass(Object.class);
 
-        RegistrationResult result = service.register(cmd);
+        service.register(cmd);
 
-        assertThat(result.delivery()).isEqualTo(EmailDelivery.UNCERTAIN);
-        verify(users).saveAndFlush(any());
-        verify(sender, times(1)).sendEmail(anyString(), anyInt()); // καμία αυτόματη επανάληψη του POST
+        verify(events).publishEvent(event.capture());
+        VerificationCodeIssued issued = (VerificationCodeIssued) event.getValue();
+        assertThat(encoder.matches(String.valueOf(issued.code()), stored.get().getVerificationCodeHash())).isTrue();
+        assertThat(issued.toString()).doesNotContain(String.valueOf(issued.code())); // ο κωδικός δεν μπαίνει σε log
     }
 
     @Test
@@ -108,12 +119,41 @@ class AuthServiceTest {
         User pending = user(1, Role.CITIZEN, null);
         pending.setStatus(UserStatus.PENDING);
         when(users.findByEmailIgnoreCase("maria@example.com")).thenReturn(Optional.of(pending));
+        when(users.findByEmailForUpdate("maria@example.com")).thenReturn(Optional.of(pending));
         when(users.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         RegistrationResult result = service.register(cmd);
 
-        assertThat(result.delivery()).isEqualTo(EmailDelivery.SENT);
+        assertThat(result.delivery()).isEqualTo(EmailDeliveryStatus.QUEUED);
         verify(users, never()).saveAndFlush(any()); // όχι δεύτερος λογαριασμός
+        verify(events).publishEvent(any(VerificationCodeIssued.class));
+    }
+
+    @Test
+    void resend_newCodeInvalidatesOld_underRowLock() { // Π7
+        User pending = user(1, Role.CITIZEN, null);
+        pending.setStatus(UserStatus.PENDING);
+        pending.setVerificationCodeHash(encoder.encode("111111"));
+        when(users.findByEmailForUpdate("user1@example.com")).thenReturn(Optional.of(pending));
+        when(users.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        service.resendCode("user1@example.com");
+
+        verify(users).findByEmailForUpdate("user1@example.com");
+        assertThat(encoder.matches("111111", pending.getVerificationCodeHash())).isFalse();
+        assertThat(pending.getEmailDelivery()).isEqualTo(EmailDeliveryStatus.QUEUED);
+    }
+
+    @Test
+    void deliveryStatus_onlyForPendingAccounts() {
+        User pending = user(1, Role.CITIZEN, null);
+        pending.setStatus(UserStatus.PENDING);
+        pending.setEmailDelivery(EmailDeliveryStatus.UNCERTAIN);
+        when(users.findByEmailIgnoreCase("user1@example.com")).thenReturn(Optional.of(pending));
+
+        assertThat(service.deliveryStatus("User1@example.com")).contains(EmailDeliveryStatus.UNCERTAIN);
+        pending.setStatus(UserStatus.ACTIVE);
+        assertThat(service.deliveryStatus("user1@example.com")).isEmpty();
     }
 
     @Test
@@ -122,7 +162,7 @@ class AuthServiceTest {
         pending.setStatus(UserStatus.PENDING);
         pending.setVerificationCodeHash(encoder.encode("123456"));
         pending.setVerificationExpiresAt(clock.instant().plusSeconds(600));
-        when(users.findByEmailIgnoreCase(anyString())).thenReturn(Optional.of(pending));
+        when(users.findByEmailForUpdate(anyString())).thenReturn(Optional.of(pending));
 
         for (int i = 0; i < AuthService.MAX_ATTEMPTS; i++) {
             assertThatThrownBy(() -> service.verify("user1@example.com", "000000"))
@@ -141,7 +181,7 @@ class AuthServiceTest {
         pending.setStatus(UserStatus.PENDING);
         pending.setVerificationCodeHash(encoder.encode("123456"));
         pending.setVerificationExpiresAt(clock.instant().plusSeconds(600));
-        when(users.findByEmailIgnoreCase(anyString())).thenReturn(Optional.of(pending));
+        when(users.findByEmailForUpdate(anyString())).thenReturn(Optional.of(pending));
         when(users.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
         User u = service.verify("user1@example.com", "123456");

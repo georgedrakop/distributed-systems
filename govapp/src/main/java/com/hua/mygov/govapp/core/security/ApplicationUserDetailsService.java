@@ -1,5 +1,6 @@
 package com.hua.mygov.govapp.core.security;
 
+import com.hua.mygov.govapp.core.model.enums.UserStatus;
 import com.hua.mygov.govapp.core.model.repository.UserRepository;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -29,7 +30,8 @@ public class ApplicationUserDetailsService implements UserDetailsService {
                         user.getId(),
                         user.getUsername(),
                         user.getPassword(), // BCrypt hash
-                        user.getRole()))
+                        user.getRole(),
+                        user.getStatus() == UserStatus.ACTIVE)) // PENDING: απορρίπτεται η σύνδεση (DisabledException)
                 .orElseThrow(() -> new UsernameNotFoundException("User " + username + " not found"));
     }
 }
