@@ -11,6 +11,7 @@
      POST /admin/types              νέα υπηρεσία (μετά → GET /admin/types/{id}, admin/type-form)
      POST /admin/types/{id}/active  (active=true|false)
      POST /admin/departments        (name, description)
+     GET  /admin/departments/{id}/schedule   ωράριο ραντεβού του τμήματος (admin/schedule)
      POST /admin/staff              νέος λογαριασμός προσωπικού
      Κάθε ενότητα ελέγχει αν υπάρχουν τα δεδομένα της, ώστε η σελίδα να μη σπάει μετά από σφάλμα. -->
 <body>
@@ -211,7 +212,7 @@
     <!-- ===================== Τμήματα ===================== -->
     <section id="departments" class="section">
         <h2>Τμήματα</h2>
-        <p class="section__lead">Κάθε υπηρεσία, ραντεβού και αναφορά ανήκει σε ένα τμήμα.</p>
+        <p class="section__lead">Κάθε υπηρεσία, ραντεβού και αναφορά ανήκει σε ένα τμήμα. Ένα νέο τμήμα δέχεται ραντεβού αφού του ορίσετε ωράριο.</p>
         <div class="case">
             <div>
                 <div class="table-wrap" th:if="${departments != null and not #lists.isEmpty(departments)}">
@@ -221,15 +222,21 @@
                         <tr>
                             <th scope="col">Τμήμα</th>
                             <th scope="col">Αρμοδιότητες</th>
+                            <th scope="col"><span class="visually-hidden">Ενέργειες</span></th>
                         </tr>
                         </thead>
                         <tbody>
                         <tr th:each="d : ${departments}">
                             <th scope="row" th:text="${d.name}">Δημοτολόγιο</th>
                             <td th:text="${d.description}">Πιστοποιητικά, βεβαιώσεις κατοικίας, μεταδημοτεύσεις.</td>
+                            <td class="row-actions">
+                                <a class="button button--quiet button--small"
+                                   th:href="@{/admin/departments/{id}/schedule(id=${d.id})}" href="#"
+                                   th:attr="aria-label='Ωράριο ραντεβού: ' + ${d.name}">Ωράριο ραντεβού</a>
+                            </td>
                         </tr>
-                        <tr th:remove="all"><th scope="row">Πολεοδομία</th><td>Άδειες δόμησης, χρήσεις γης, κοινόχρηστοι χώροι.</td></tr>
-                        <tr th:remove="all"><th scope="row">Καθαριότητα</th><td>Αποκομιδή, ογκώδη αντικείμενα, κάδοι.</td></tr>
+                        <tr th:remove="all"><th scope="row">Πολεοδομία</th><td>Άδειες δόμησης, χρήσεις γης, κοινόχρηστοι χώροι.</td><td class="row-actions"><a class="button button--quiet button--small" href="#">Ωράριο ραντεβού</a></td></tr>
+                        <tr th:remove="all"><th scope="row">Καθαριότητα</th><td>Αποκομιδή, ογκώδη αντικείμενα, κάδοι.</td><td class="row-actions"><a class="button button--quiet button--small" href="#">Ωράριο ραντεβού</a></td></tr>
                         </tbody>
                     </table>
                 </div>

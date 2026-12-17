@@ -23,7 +23,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Duration;
+import java.time.format.TextStyle;
 import java.time.Instant;
 import java.util.*;
 
@@ -328,6 +330,21 @@ public class AdminService {
         return saved;
     }
 
+    /** Για τη σελίδα ωραρίου (UC-15). */
+    @Transactional(readOnly = true)
+    public Department getDepartment(Long departmentId) {
+        if (departmentId == null) {
+            throw new NotFoundException("Το τμήμα δεν βρέθηκε.");
+        }
+        return departmentRepository.findById(departmentId)
+                .orElseThrow(() -> new NotFoundException("Το τμήμα δεν βρέθηκε."));
+    }
+
+    /** Όνομα ημέρας στα ελληνικά για τα μηνύματα (π.χ. «Δευτέρα» αντί για MONDAY). */
+    public static String dayLabel(DayOfWeek day) {
+        return day == null ? "" : day.getDisplayName(TextStyle.FULL, Locale.forLanguageTag("el"));
+    }
+
     @Transactional(readOnly = true)
     public List<ServiceSchedule> getSchedule(Long departmentId) {
         return scheduleRepository.findByDepartmentIdOrderByDayOfWeekAscOpenTimeAsc(departmentId);
@@ -339,15 +356,15 @@ public class AdminService {
                 throw new BusinessRuleException("Κάθε διάστημα ωραρίου χρειάζεται ημέρα, ώρα έναρξης και λήξης.");
             }
             if (!e.openTime().isBefore(e.closeTime())) {
-                throw new BusinessRuleException("Η ώρα έναρξης πρέπει να είναι πριν από τη λήξη (" + e.dayOfWeek() + ").");
+                throw new BusinessRuleException("Η ώρα έναρξης πρέπει να είναι πριν από τη λήξη (" + dayLabel(e.dayOfWeek()) + ").");
             }
             if (e.slotMinutes() < MIN_SLOT_MINUTES || e.slotMinutes() > MAX_SLOT_MINUTES) {
-                throw new BusinessRuleException("Η διάρκεια slot πρέπει να είναι " + MIN_SLOT_MINUTES + "-"
-                        + MAX_SLOT_MINUTES + " λεπτά.");
+                throw new BusinessRuleException("Η διάρκεια ραντεβού πρέπει να είναι " + MIN_SLOT_MINUTES + "-"
+                        + MAX_SLOT_MINUTES + " λεπτά (" + dayLabel(e.dayOfWeek()) + ").");
             }
             if (Duration.between(e.openTime(), e.closeTime()).toMinutes() < e.slotMinutes()) {
-                throw new BusinessRuleException("Το διάστημα " + e.openTime() + "-" + e.closeTime()
-                        + " δεν χωράει ούτε ένα slot.");
+                throw new BusinessRuleException("Το διάστημα " + e.openTime() + "-" + e.closeTime() + " (" + dayLabel(e.dayOfWeek())
+                        + ") δεν χωράει ούτε ένα ραντεβού.");
             }
         }
         // Μη επικαλυπτόμενα διαστήματα στην ίδια ημέρα
@@ -357,7 +374,7 @@ public class AdminService {
                 ScheduleEntryCommand b = entries.get(j);
                 if (a.dayOfWeek() == b.dayOfWeek()
                         && a.openTime().isBefore(b.closeTime()) && b.openTime().isBefore(a.closeTime())) {
-                    throw new BusinessRuleException("Επικαλυπτόμενα διαστήματα ωραρίου την ημέρα " + a.dayOfWeek() + ".");
+                    throw new BusinessRuleException("Επικαλυπτόμενα διαστήματα ωραρίου την ημέρα " + dayLabel(a.dayOfWeek()) + ".");
                 }
             }
         }

@@ -1,5 +1,6 @@
 package com.hua.mygov.govapp.config;
 
+import com.hua.mygov.govapp.controller.mvc.error.UiAccessDeniedHandler;
 import com.hua.mygov.govapp.controller.rest.error.RestApiAccessDeniedHandler;
 import com.hua.mygov.govapp.controller.rest.error.RestApiAuthenticationEntryPoint;
 import com.hua.mygov.govapp.core.security.JwtAuthenticationFilter;
@@ -59,10 +60,12 @@ public class SecurityConfig {
 
     /**
      * UI chain "/**" (stateful, cookie based, CSRF ενεργό).
+     * Ο UiAccessDeniedHandler δίνει μήνυμα αντί για σκέτο 403 όταν έληξε η συνεδρία ή το αρχείο είναι πολύ μεγάλο.
      */
     @Bean
     @Order(2)
-    public SecurityFilterChain uiChain(final HttpSecurity http) throws Exception {
+    public SecurityFilterChain uiChain(final HttpSecurity http,
+                                       final UiAccessDeniedHandler uiAccessDeniedHandler) throws Exception {
         http
                 .securityMatcher("/**")
                 .authorizeHttpRequests(auth -> auth
@@ -80,7 +83,8 @@ public class SecurityConfig {
                 .formLogin(form -> form
                         .loginPage("/login")
                         .loginProcessingUrl("/login")
-                        .defaultSuccessUrl("/", true)
+                        // Χωρίς "true": μετά τη σύνδεση επιστρέφει στη σελίδα που ζήτησε (αν υπάρχει), αλλιώς στην αρχική
+                        .defaultSuccessUrl("/")
                         .failureUrl("/login?error")
                         .permitAll()
                 )
@@ -91,6 +95,8 @@ public class SecurityConfig {
                         .invalidateHttpSession(true)
                         .permitAll()
                 )
+                // Ο CsrfFilter χρησιμοποιεί τον ίδιο handler (CsrfConfigurer → exceptionHandling)
+                .exceptionHandling(exh -> exh.accessDeniedHandler(uiAccessDeniedHandler))
                 .httpBasic(AbstractHttpConfigurer::disable);
         return http.build();
     }
