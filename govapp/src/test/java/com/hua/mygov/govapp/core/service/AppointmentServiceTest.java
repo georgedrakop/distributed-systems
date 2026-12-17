@@ -121,8 +121,16 @@ class AppointmentServiceTest {
 
     @Test
     void cancel_foreignAppointment_is404() { // T14
-        when(appointments.findByIdAndUserId(5L, 10L)).thenReturn(Optional.empty());
+        // Η γραμμή κλειδώνεται (FOR UPDATE, Π8) και μετά ελέγχεται ο ιδιοκτήτης: ξένο ραντεβού -> 404
+        Appointment foreign = withId(new Appointment(), 5);
+        foreign.setUser(TestData.user(99, Role.CITIZEN, null));
+        foreign.setStatus(Appointmentstatus.SCHEDULED);
+        when(appointments.findByIdForUpdate(5L)).thenReturn(Optional.of(foreign));
         assertThatThrownBy(() -> service.cancelByCitizen(10L, 5L)).isInstanceOf(NotFoundException.class);
+
+        when(appointments.findByIdForUpdate(6L)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.cancelByCitizen(10L, 6L)).isInstanceOf(NotFoundException.class);
+        verify(appointments, never()).save(any());
     }
 
     @Test

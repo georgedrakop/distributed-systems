@@ -6,7 +6,8 @@
        POST /verify (email, code)    → AuthService.verify(...), μετά redirect:/login με successMessage
                                         ή σε σφάλμα redirect:/verify?email=.. με errorMessage
        POST /verify/resend (email)   → AuthService.resendCode(...), redirect:/verify?email=..
-     Model: τίποτα υποχρεωτικό. Το email έρχεται από την παράμετρο ?email=. -->
+     Model: delivery (προαιρετικό) = QUEUED | SENT | UNCERTAIN | NOT_SENT, η κατάσταση της ασύγχρονης
+            αποστολής του κωδικού. Το email έρχεται από την παράμετρο ?email=. -->
 <body>
 <header th:replace="~{fragments/layout :: header('verify')}"></header>
 
@@ -16,6 +17,22 @@
         <p>Γράψτε τον εξαψήφιο κωδικό που στείλαμε στο email σας. Ο κωδικός λήγει σε λίγα λεπτά.</p>
 
         <div th:replace="~{fragments/layout :: flash}"></div>
+
+        <!-- Κατάσταση της αποστολής που γίνεται στο παρασκήνιο (VerificationEmailListener) -->
+        <div th:switch="${delivery}" id="delivery">
+            <div th:case="'QUEUED'" class="notice" role="status">
+                <p>Το email στέλνεται. Η σελίδα θα ενημερωθεί μόνη της σε λίγα δευτερόλεπτα.</p>
+            </div>
+            <div th:case="'SENT'" class="notice notice--success" role="status">
+                <p>Ο κωδικός στάλθηκε. Ελέγξτε τα εισερχόμενα και τα ανεπιθύμητα.</p>
+            </div>
+            <div th:case="'UNCERTAIN'" class="notice notice--warning" role="status">
+                <p>Το email μάλλον στάλθηκε, αλλά ο πάροχος δεν επιβεβαίωσε την αποστολή. Αν δεν έρθει σε λίγα λεπτά, ζητήστε νέο κωδικό.</p>
+            </div>
+            <div th:case="'NOT_SENT'" class="notice notice--error" role="alert">
+                <p>Το email δεν στάλθηκε. Πατήστε «Αποστολή νέου κωδικού».</p>
+            </div>
+        </div>
 
         <div class="panel">
             <form class="form" th:action="@{/verify}" method="post">
@@ -51,5 +68,12 @@
 
 <footer th:replace="~{fragments/layout :: footer}"></footer>
 <th:block th:replace="~{fragments/layout :: city-scripts}"></th:block>
+<script th:if="${delivery == 'QUEUED'}">
+    // Όσο η αποστολή είναι σε εξέλιξη, ανανέωση κάθε 3 s, εκτός αν ο χρήστης έχει αρχίσει να γράφει τον κωδικό
+    setTimeout(function () {
+        var code = document.getElementById('code');
+        if (!code || code.value === '') { window.location.reload(); }
+    }, 3000);
+</script>
 </body>
 </html>

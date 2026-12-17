@@ -18,11 +18,24 @@ public final class ApplicationUserDetails implements UserDetails {
     private final String username;
     private final String passwordHash;
     private final Role role;
+    private final boolean enabled;
 
     public ApplicationUserDetails(final long userId,
                                   final String username,
                                   final String passwordHash,
                                   final Role role) {
+        this(userId, username, passwordHash, role, true);
+    }
+
+    /**
+     * @param enabled false για λογαριασμό που δεν έχει επιβεβαιώσει το email (PENDING): η Spring Security
+     *                απορρίπτει τη σύνδεση (DisabledException) αντί να τον αφήσει να μπει και να δει 403.
+     */
+    public ApplicationUserDetails(final long userId,
+                                  final String username,
+                                  final String passwordHash,
+                                  final Role role,
+                                  final boolean enabled) {
         if (userId <= 0) throw new IllegalArgumentException();
         if (username == null) throw new NullPointerException();
         if (username.isBlank()) throw new IllegalArgumentException();
@@ -33,6 +46,7 @@ public final class ApplicationUserDetails implements UserDetails {
         this.username = username;
         this.passwordHash = passwordHash;
         this.role = role;
+        this.enabled = enabled;
     }
 
     public long userId() {
@@ -80,6 +94,6 @@ public final class ApplicationUserDetails implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return true;
+        return this.enabled;
     }
 }

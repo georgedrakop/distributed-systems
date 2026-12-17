@@ -282,10 +282,22 @@ class RequestServiceTest {
         Application recent = application(2, citizen, type, Applicationstatus.PENDING);
         recent.setSubmittedAt(Instant.parse("2026-12-05T10:00:00Z"));
         when(applications.findByStatusAndOverdueFalse(Applicationstatus.PENDING)).thenReturn(List.of(late, recent));
+        when(applications.markOverdue(List.of(1L))).thenReturn(1);
 
         assertThat(service.markOverdueApplications()).isEqualTo(1);
-        assertThat(late.isOverdue()).isTrue();
-        assertThat(recent.isOverdue()).isFalse();
+        // μόνο το εκπρόθεσμο πηγαίνει στο bulk UPDATE· τα entities δεν αλλάζουν (όχι dirty checking, Π2)
+        verify(applications).markOverdue(List.of(1L));
+        assertThat(late.isOverdue()).isFalse();
+    }
+
+    @Test
+    void markOverdue_nothingExpired_noUpdate() {
+        Application recent = application(2, citizen, type, Applicationstatus.PENDING);
+        recent.setSubmittedAt(Instant.parse("2026-12-05T10:00:00Z"));
+        when(applications.findByStatusAndOverdueFalse(Applicationstatus.PENDING)).thenReturn(List.of(recent));
+
+        assertThat(service.markOverdueApplications()).isZero();
+        verify(applications, never()).markOverdue(any());
     }
 
     // ------------------------------------------------------------------ βοηθητικά
