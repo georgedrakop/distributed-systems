@@ -210,7 +210,7 @@ class ExternalApiTimeoutTest {
     }
 
     private static MitosAdapter mitos(RestTemplate restTemplate, String baseUrl) {
-        return new MitosAdapter(restTemplate, baseUrl, "", "X-API-Key", Duration.ofHours(24), Clock.systemUTC(),
+        return new MitosAdapter(restTemplate, baseUrl, Duration.ofHours(24), Clock.systemUTC(),
                 new MitosProcedureMapper());
     }
 

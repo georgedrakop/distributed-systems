@@ -58,7 +58,7 @@ class MitosCacheTest {
         clock = new MutableClock(Instant.parse("2026-12-14T10:00:00Z"));
         mitos = new MitosAdapter(
                 RestApiClientConfig.withTimeouts(Duration.ofSeconds(2), Duration.ofSeconds(1)),
-                wm.baseUrl(), "", "X-API-Key", TTL, clock, new MitosProcedureMapper());
+                wm.baseUrl(), TTL, clock, new MitosProcedureMapper());
     }
 
     @Test
