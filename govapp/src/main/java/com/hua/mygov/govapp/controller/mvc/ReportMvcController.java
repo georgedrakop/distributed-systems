@@ -3,10 +3,10 @@ package com.hua.mygov.govapp.controller.mvc;
 import com.hua.mygov.govapp.core.model.entity.ProblemReport;
 import com.hua.mygov.govapp.core.model.enums.Problemstatus;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
-import com.hua.mygov.govapp.core.service.AdminService;
-import com.hua.mygov.govapp.core.service.ReportService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.admin.DepartmentAdminService;
+import com.hua.mygov.govapp.core.service.features.report.ReportService;
 import com.hua.mygov.govapp.core.service.model.FileUpload;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ProblemReportCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.DocumentFile;
@@ -39,17 +39,17 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class ReportMvcController {
 
     private final ReportService reportService;
-    private final AdminService adminService;
+    private final DepartmentAdminService departmentAdminService;
     private final CurrentUserProvider currentUserProvider;
 
     public ReportMvcController(final ReportService reportService,
-                               final AdminService adminService,
+                               final DepartmentAdminService departmentAdminService,
                                final CurrentUserProvider currentUserProvider) {
         if (reportService == null) throw new NullPointerException();
-        if (adminService == null) throw new NullPointerException();
+        if (departmentAdminService == null) throw new NullPointerException();
         if (currentUserProvider == null) throw new NullPointerException();
         this.reportService = reportService;
-        this.adminService = adminService;
+        this.departmentAdminService = departmentAdminService;
         this.currentUserProvider = currentUserProvider;
     }
 
@@ -172,6 +172,6 @@ public class ReportMvcController {
     private void populateCitizenPage(final Model model, final long citizenId) {
         model.addAttribute("pageTitle", "Αναφορές προβλημάτων");
         model.addAttribute("reports", this.reportService.getMyReports(citizenId));
-        model.addAttribute("departments", this.adminService.listDepartments());
+        model.addAttribute("departments", this.departmentAdminService.listDepartments());
     }
 }

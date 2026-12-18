@@ -2,10 +2,10 @@ package com.hua.mygov.govapp.controller.mvc;
 
 import com.hua.mygov.govapp.core.model.enums.EmailDeliveryStatus;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
-import com.hua.mygov.govapp.core.service.AuthService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.auth.AuthService;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.RegisterCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.RegistrationResult;
 import jakarta.validation.Valid;

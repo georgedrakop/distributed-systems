@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.common;
 
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;

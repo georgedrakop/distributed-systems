@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.report;
 
 import com.hua.mygov.govapp.core.model.entity.Department;
 import com.hua.mygov.govapp.core.model.entity.ProblemReport;
@@ -7,10 +7,13 @@ import com.hua.mygov.govapp.core.model.enums.Problemstatus;
 import com.hua.mygov.govapp.core.model.enums.Role;
 import com.hua.mygov.govapp.core.model.repository.DepartmentRepository;
 import com.hua.mygov.govapp.core.model.repository.ProblemReportRepository;
-import com.hua.mygov.govapp.core.service.FileStorageService.StoredFile;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.common.ActorLoader;
+import com.hua.mygov.govapp.core.service.features.common.FileStorageService.StoredFile;
+import com.hua.mygov.govapp.core.service.features.common.FileStorageService;
+import com.hua.mygov.govapp.core.service.features.report.helpers.ReportInputs;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ProblemReportCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.DocumentFile;
 import org.springframework.stereotype.Service;
@@ -60,9 +63,9 @@ public class ReportService {
         if (cmd == null || cmd.departmentId() == null) {
             throw new BusinessRuleException("Επιλέξτε κατηγορία / αρμόδια υπηρεσία.");
         }
-        String title = required(cmd.title(), "Ο τίτλος", MAX_TITLE);
-        String description = required(cmd.description(), "Η περιγραφή", MAX_TEXT);
-        String location = required(cmd.location(), "Η διεύθυνση", MAX_TITLE);
+        String title = ReportInputs.required(cmd.title(), "Ο τίτλος", MAX_TITLE);
+        String description = ReportInputs.required(cmd.description(), "Η περιγραφή", MAX_TEXT);
+        String location = ReportInputs.required(cmd.location(), "Η διεύθυνση", MAX_TITLE);
         Department department = departmentRepository.findById(cmd.departmentId())
                 .orElseThrow(() -> new NotFoundException("Το τμήμα δεν βρέθηκε."));
 
@@ -178,7 +181,7 @@ public class ReportService {
     @Transactional
     public ProblemReport reject(Long employeeId, Long reportId, String reason) {
         User employee = actors.requireEmployee(employeeId);
-        String justification = required(reason, "Η αιτιολογία", MAX_TEXT);
+        String justification = ReportInputs.required(reason, "Η αιτιολογία", MAX_TEXT);
         ProblemReport r = lockedForStaff(employee, reportId);
         requireOpen(r);
         if (r.getEmployee() == null) {
@@ -204,14 +207,4 @@ public class ReportService {
         }
     }
 
-    private static String required(String value, String field, int max) {
-        String v = value == null ? null : value.trim();
-        if (v == null || v.isEmpty()) {
-            throw new BusinessRuleException(field + " είναι υποχρεωτικό πεδίο.");
-        }
-        if (v.length() > max) {
-            throw new BusinessRuleException(field + " υπερβαίνει τους " + max + " χαρακτήρες.");
-        }
-        return v;
-    }
 }

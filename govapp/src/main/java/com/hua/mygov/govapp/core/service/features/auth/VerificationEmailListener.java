@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.auth;
 
 import com.hua.mygov.govapp.core.model.entity.User;
 import com.hua.mygov.govapp.core.model.enums.EmailDeliveryStatus;

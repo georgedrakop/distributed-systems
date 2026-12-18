@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.catalog;
 
 import com.hua.mygov.govapp.core.model.entity.ApplicationType;
 import com.hua.mygov.govapp.core.model.entity.DocumentRequirement;

@@ -4,10 +4,11 @@ import com.hua.mygov.govapp.controller.rest.error.ApiError;
 import com.hua.mygov.govapp.controller.rest.model.SubmitRequestRequest;
 import com.hua.mygov.govapp.core.model.entity.Application;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
-import com.hua.mygov.govapp.core.service.RequestService;
-import com.hua.mygov.govapp.core.service.mapper.RequestMapper;
 import com.hua.mygov.govapp.core.service.dto.RequestDetailsView;
 import com.hua.mygov.govapp.core.service.dto.RequestView;
+import com.hua.mygov.govapp.core.service.features.request.RequestService;
+import com.hua.mygov.govapp.core.service.features.request.RequestSubmissionService;
+import com.hua.mygov.govapp.core.service.mapper.RequestMapper;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.SubmitApplicationCommand;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -42,16 +43,20 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 public class RequestResource {
 
     private final RequestService requestService;
+    private final RequestSubmissionService requestSubmissionService;
     private final RequestMapper requestMapper;
     private final CurrentUserProvider currentUserProvider;
 
     public RequestResource(final RequestService requestService,
+                           final RequestSubmissionService requestSubmissionService,
                            final RequestMapper requestMapper,
                            final CurrentUserProvider currentUserProvider) {
         if (requestService == null) throw new NullPointerException();
+        if (requestSubmissionService == null) throw new NullPointerException();
         if (requestMapper == null) throw new NullPointerException();
         if (currentUserProvider == null) throw new NullPointerException();
         this.requestService = requestService;
+        this.requestSubmissionService = requestSubmissionService;
         this.requestMapper = requestMapper;
         this.currentUserProvider = currentUserProvider;
     }
@@ -111,7 +116,7 @@ public class RequestResource {
             @RequestHeader(value = "Idempotency-Key", required = false) final String idempotencyKey,
             @RequestBody @Valid final SubmitRequestRequest body) {
         final long citizenId = this.currentUserProvider.requiredCitizenId();
-        final Application application = this.requestService.submit(citizenId, new SubmitApplicationCommand(
+        final Application application = this.requestSubmissionService.submit(citizenId, new SubmitApplicationCommand(
                 body.applicationTypeId(), body.description(), List.of(), idempotencyKey));
         final URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
                 .path("/api/v1/requests/{id}")

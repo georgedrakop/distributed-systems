@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.appointment;
 
 import com.hua.mygov.govapp.core.model.entity.Appointment;
 import com.hua.mygov.govapp.core.model.entity.Department;
@@ -7,10 +7,12 @@ import com.hua.mygov.govapp.core.model.entity.User;
 import com.hua.mygov.govapp.core.model.enums.Appointmentstatus;
 import com.hua.mygov.govapp.core.model.enums.Role;
 import com.hua.mygov.govapp.core.model.repository.*;
+import com.hua.mygov.govapp.core.service.TestData;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.ForbiddenException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.common.ActorLoader;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.BookAppointmentCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.Slot;
 import org.junit.jupiter.api.BeforeEach;

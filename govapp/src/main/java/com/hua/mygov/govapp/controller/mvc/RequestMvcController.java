@@ -5,11 +5,13 @@ import com.hua.mygov.govapp.core.model.entity.ApplicationType;
 import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
 import com.hua.mygov.govapp.core.model.enums.CommentVisibility;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
-import com.hua.mygov.govapp.core.service.CatalogService;
-import com.hua.mygov.govapp.core.service.RequestService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.catalog.CatalogService;
+import com.hua.mygov.govapp.core.service.features.request.RequestService;
+import com.hua.mygov.govapp.core.service.features.request.RequestSubmissionService;
+import com.hua.mygov.govapp.core.service.features.request.StaffRequestService;
 import com.hua.mygov.govapp.core.service.model.FileUpload;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ApplicationFilter;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.Decision;
@@ -46,7 +48,7 @@ import java.util.UUID;
 
 /**
  * MVC Controller για τα αιτήματα πολιτών (UC-04, UC-06) και την επεξεργασία τους από υπαλλήλους (UC-08..UC-11).
- * Καλεί αποκλειστικά το RequestService και το CatalogService.
+ * Καλεί αποκλειστικά τα RequestService, RequestSubmissionService, StaffRequestService και το CatalogService.
  * Ο τρέχων χρήστης έρχεται από το CurrentUserProvider και ο ρόλος ελέγχεται με @PreAuthorize.
  * Τα σφάλματα των services στα POST χωρίς φόρμα τα χειρίζεται το MvcExceptionControllerAdvice
  * (flash errorMessage και επιστροφή στη σελίδα).
@@ -56,19 +58,27 @@ import java.util.UUID;
 public class RequestMvcController {
 
     private final RequestService requestService;
+    private final RequestSubmissionService requestSubmissionService;
+    private final StaffRequestService staffRequestService;
     private final CatalogService catalogService;
     private final CurrentUserProvider currentUserProvider;
     private final Clock clock;
 
     public RequestMvcController(final RequestService requestService,
+                                final RequestSubmissionService requestSubmissionService,
+                                final StaffRequestService staffRequestService,
                                 final CatalogService catalogService,
                                 final CurrentUserProvider currentUserProvider,
                                 final Clock clock) {
         if (requestService == null) throw new NullPointerException();
+        if (requestSubmissionService == null) throw new NullPointerException();
+        if (staffRequestService == null) throw new NullPointerException();
         if (catalogService == null) throw new NullPointerException();
         if (currentUserProvider == null) throw new NullPointerException();
         if (clock == null) throw new NullPointerException();
         this.requestService = requestService;
+        this.requestSubmissionService = requestSubmissionService;
+        this.staffRequestService = staffRequestService;
         this.catalogService = catalogService;
         this.currentUserProvider = currentUserProvider;
         this.clock = clock;
@@ -116,7 +126,7 @@ public class RequestMvcController {
             return "requests/list";
         }
         try {
-            final Application created = this.requestService.submit(citizenId, new SubmitApplicationCommand(
+            final Application created = this.requestSubmissionService.submit(citizenId, new SubmitApplicationCommand(
                     form.applicationTypeId(),
                     form.description(),
                     toFileUploads(files, documentTypes),
@@ -157,7 +167,7 @@ public class RequestMvcController {
         if (upload == null) {
             throw new BusinessRuleException("Επιλέξτε αρχείο για να το ανεβάσετε.");
         }
-        this.requestService.addDocument(citizenId, applicationId, upload);
+        this.requestSubmissionService.addDocument(citizenId, applicationId, upload);
         redirect.addFlashAttribute("successMessage", "Το δικαιολογητικό «" + documentType + "» ανέβηκε.");
         return "redirect:/requests/" + applicationId;
     }
@@ -196,7 +206,7 @@ public class RequestMvcController {
                 applicationTypeId, status, from, to, Boolean.TRUE.equals(overdue) ? Boolean.TRUE : null, onlyAssignedToMe);
         model.addAttribute("pageTitle", "Αιτήματα τμήματος");
         model.addAttribute("types", this.catalogService.listActiveTypes());
-        model.addAttribute("applications", this.requestService.searchForDepartment(employeeId, filter));
+        model.addAttribute("applications", this.staffRequestService.searchForDepartment(employeeId, filter));
         return "requests/department";
     }
 
@@ -205,7 +215,7 @@ public class RequestMvcController {
     @PreAuthorize("hasRole('EMPLOYEE')")
     public String viewForStaff(@PathVariable final Long applicationId, final Model model) {
         final long employeeId = this.currentUserProvider.requiredEmployeeId();
-        final StaffApplicationView view = this.requestService.getForStaff(employeeId, applicationId);
+        final StaffApplicationView view = this.staffRequestService.getForStaff(employeeId, applicationId);
         model.addAttribute("pageTitle", "Αίτημα " + view.application().getProtocolnumber());
         model.addAttribute("view", view);
         return "requests/staff-details";
@@ -218,7 +228,7 @@ public class RequestMvcController {
                                 @RequestParam(required = false) final Long assigneeId,
                                 final RedirectAttributes redirect) {
         final long employeeId = this.currentUserProvider.requiredEmployeeId();
-        this.requestService.assign(employeeId, applicationId, assigneeId);
+        this.staffRequestService.assign(employeeId, applicationId, assigneeId);
         redirect.addFlashAttribute("successMessage", "Η ανάθεση καταχωρίστηκε.");
         return "redirect:/requests/department/" + applicationId;
     }
@@ -231,7 +241,7 @@ public class RequestMvcController {
                              @RequestParam(defaultValue = "INTERNAL") final CommentVisibility visibility,
                              final RedirectAttributes redirect) {
         final long employeeId = this.currentUserProvider.requiredEmployeeId();
-        this.requestService.addComment(employeeId, applicationId, text, visibility);
+        this.staffRequestService.addComment(employeeId, applicationId, text, visibility);
         redirect.addFlashAttribute("successMessage", visibility == CommentVisibility.PUBLIC
                 ? "Το σχόλιο προστέθηκε και το βλέπει ο πολίτης."
                 : "Το εσωτερικό σχόλιο προστέθηκε.");
@@ -249,7 +259,7 @@ public class RequestMvcController {
         if (decision == null) {
             throw new BusinessRuleException("Επιλέξτε έγκριση ή απόρριψη.");
         }
-        this.requestService.decide(employeeId, applicationId, decision, reason);
+        this.staffRequestService.decide(employeeId, applicationId, decision, reason);
         redirect.addFlashAttribute("successMessage",
                 decision == Decision.APPROVE ? "Το αίτημα εγκρίθηκε." : "Το αίτημα απορρίφθηκε.");
         return "redirect:/requests/department/" + applicationId;

@@ -1,6 +1,6 @@
 package com.hua.mygov.govapp.controller.mvc;
 
-import com.hua.mygov.govapp.core.service.CatalogService;
+import com.hua.mygov.govapp.core.service.features.catalog.CatalogService;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.ServiceDetails;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;

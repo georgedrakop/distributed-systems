@@ -15,9 +15,10 @@ import com.hua.mygov.govapp.core.model.repository.DepartmentRepository;
 import com.hua.mygov.govapp.core.model.repository.DocumentRepository;
 import com.hua.mygov.govapp.core.model.repository.StatusHistoryRepository;
 import com.hua.mygov.govapp.core.model.repository.UserRepository;
-import com.hua.mygov.govapp.core.service.AppointmentService;
-import com.hua.mygov.govapp.core.service.RequestService;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
+import com.hua.mygov.govapp.core.service.features.appointment.AppointmentService;
+import com.hua.mygov.govapp.core.service.features.request.RequestSubmissionService;
+import com.hua.mygov.govapp.core.service.features.request.StaffRequestService;
 import com.hua.mygov.govapp.core.service.model.FileUpload;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.BookAppointmentCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.Decision;
@@ -85,7 +86,8 @@ class ConcurrencyIntegrationTest {
     @MockitoBean emailSentPort emailSender;
     @MockitoBean ProcedureReceiverPort mitos;
 
-    @Autowired RequestService requestService;
+    @Autowired RequestSubmissionService requestSubmissionService;
+    @Autowired StaffRequestService staffRequestService;
     @Autowired AppointmentService appointmentService;
     @Autowired ApplicationRepository applications;
     @Autowired ApplicationTypeRepository types;
@@ -124,7 +126,7 @@ class ConcurrencyIntegrationTest {
         int n = 12;
         List<Callable<Application>> calls = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            calls.add(() -> requestService.submit(citizen.getId(),
+            calls.add(() -> requestSubmissionService.submit(citizen.getId(),
                     new SubmitApplicationCommand(type.getId(), "ταυτόχρονη υποβολή", List.of(), UUID.randomUUID().toString())));
         }
         List<Application> created = runTogether(calls);
@@ -137,7 +139,8 @@ class ConcurrencyIntegrationTest {
     @Test
     void sameIdempotencyKey_concurrently_oneApplication_loserRolledBackCompletely() throws Exception {
         String key = UUID.randomUUID().toString();
-        Callable<Application> submit = () -> requestService.submit(citizen.getId(), new SubmitApplicationCommand(
+        Callable<Application> submit = () -> requestSubmissionService.submit(
+                citizen.getId(), new SubmitApplicationCommand(
                 type.getId(), "διπλό κλικ", List.of(new FileUpload("doc.pdf", "application/pdf", PDF.length, PDF, "Έγγραφο")), key));
 
         List<Callable<Application>> twice = List.of(submit, submit);
@@ -175,7 +178,7 @@ class ConcurrencyIntegrationTest {
     /** Π9: αν άλλη συναλλαγή κρατά το αίτημα, η απόφαση αποτυγχάνει σε ~3 s (lock_timeout) αντί να κολλήσει. */
     @Test
     void decision_whileRowLocked_failsFastWithLockTimeout() throws Exception {
-        Application app = requestService.submit(citizen.getId(),
+        Application app = requestSubmissionService.submit(citizen.getId(),
                 new SubmitApplicationCommand(type.getId(), "κλειδωμένο", List.of(), UUID.randomUUID().toString()));
         CountDownLatch locked = new CountDownLatch(1);
         ExecutorService pool = Executors.newSingleThreadExecutor();
@@ -187,7 +190,7 @@ class ConcurrencyIntegrationTest {
         assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
 
         long start = System.nanoTime();
-        assertThatThrownBy(() -> requestService.decide(employee.getId(), app.getId(), Decision.APPROVE, "εντάξει"))
+        assertThatThrownBy(() -> staffRequestService.decide(employee.getId(), app.getId(), Decision.APPROVE, "εντάξει"))
                 .isInstanceOf(PessimisticLockingFailureException.class);
         long waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
 
