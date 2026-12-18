@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.appointment;
 
 import com.hua.mygov.govapp.core.model.entity.*;
 import com.hua.mygov.govapp.core.model.enums.Appointmentstatus;
@@ -10,6 +10,9 @@ import com.hua.mygov.govapp.core.model.repository.ServiceScheduleRepository;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.appointment.helpers.AppointmentTimes;
+import com.hua.mygov.govapp.core.service.features.common.ActorLoader;
+import com.hua.mygov.govapp.core.service.features.common.helpers.DbErrors;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.BookAppointmentCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.Slot;
 import org.slf4j.Logger;
@@ -85,13 +88,13 @@ public class AppointmentService {
 
         List<Slot> slots = new ArrayList<>();
         for (ServiceSchedule w : scheduleRepository.findByDepartmentIdAndDayOfWeekOrderByOpenTimeAsc(departmentId, date.getDayOfWeek())) {
-            int open = minutes(w.getOpenTime());
-            int close = minutes(w.getCloseTime());
+            int open = AppointmentTimes.minutes(w.getOpenTime());
+            int close = AppointmentTimes.minutes(w.getCloseTime());
             for (int m = open; m + w.getSlotMinutes() <= close; m += w.getSlotMinutes()) {
                 LocalTime start = LocalTime.ofSecondOfDay(m * 60L);
                 LocalTime end = LocalTime.ofSecondOfDay((m + w.getSlotMinutes()) * 60L % 86_400);
                 boolean future = LocalDateTime.of(date, start).isAfter(now);
-                boolean free = booked.stream().noneMatch(a -> overlaps(a, start, end));
+                boolean free = booked.stream().noneMatch(a -> AppointmentTimes.overlaps(a, start, end));
                 if (future && free) {
                     slots.add(new Slot(date, start, end));
                 }
@@ -175,7 +178,7 @@ public class AppointmentService {
                 .filter(x -> x.getUser() != null && citizenId.equals(x.getUser().getId()))
                 .orElseThrow(() -> new NotFoundException("Το ραντεβού δεν βρέθηκε."));
         requireScheduled(a);
-        if (!startOf(a).isAfter(LocalDateTime.now(clock))) {
+        if (!AppointmentTimes.startOf(a).isAfter(LocalDateTime.now(clock))) {
             throw new BusinessRuleException("Δεν μπορείτε να ακυρώσετε ραντεβού που έχει ήδη ξεκινήσει.");
         }
         a.setStatus(Appointmentstatus.CANCELLED); // αποδεσμεύει το slot (μερικό constraint WHERE status='SCHEDULED')
@@ -238,15 +241,15 @@ public class AppointmentService {
 
     /** Το slot πρέπει να ξεκινά σε όριο slot μέσα σε κάποιο διάστημα του ωραρίου της ημέρας. */
     private Optional<ServiceSchedule> findWindow(Long departmentId, LocalDate date, LocalTime start) {
-        int s = minutes(start);
+        int s = AppointmentTimes.minutes(start);
         if (start.getSecond() != 0 || start.getNano() != 0) {
             return Optional.empty();
         }
         return scheduleRepository.findByDepartmentIdAndDayOfWeekOrderByOpenTimeAsc(departmentId, date.getDayOfWeek())
                 .stream()
                 .filter(w -> {
-                    int open = minutes(w.getOpenTime());
-                    int close = minutes(w.getCloseTime());
+                    int open = AppointmentTimes.minutes(w.getOpenTime());
+                    int close = AppointmentTimes.minutes(w.getCloseTime());
                     return s >= open
                             && s + w.getSlotMinutes() <= close
                             && (s - open) % w.getSlotMinutes() == 0;
@@ -261,20 +264,9 @@ public class AppointmentService {
     }
 
     private void requireStarted(Appointment a) {
-        if (startOf(a).isAfter(LocalDateTime.now(clock))) {
+        if (AppointmentTimes.startOf(a).isAfter(LocalDateTime.now(clock))) {
             throw new BusinessRuleException("Το ραντεβού δεν έχει ξεκινήσει ακόμη.");
         }
     }
 
-    private static LocalDateTime startOf(Appointment a) {
-        return LocalDateTime.of(a.getDate(), a.getStartTime());
-    }
-
-    private static boolean overlaps(Appointment a, LocalTime start, LocalTime end) {
-        return a.getStartTime().isBefore(end) && a.getEndTime().isAfter(start);
-    }
-
-    private static int minutes(LocalTime t) {
-        return t.getHour() * 60 + t.getMinute();
-    }
 }

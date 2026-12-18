@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.request;
 
 import com.hua.mygov.govapp.core.model.entity.*;
 import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
@@ -8,6 +8,12 @@ import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.ForbiddenException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.catalog.CatalogService;
+import com.hua.mygov.govapp.core.service.features.common.ActorLoader;
+import com.hua.mygov.govapp.core.service.features.common.FileStorageService;
+import com.hua.mygov.govapp.core.service.features.request.helpers.ApplicationDocuments;
+import com.hua.mygov.govapp.core.service.features.request.helpers.ApplicationRules;
+import com.hua.mygov.govapp.core.service.features.request.helpers.PayloadHashes;
 import com.hua.mygov.govapp.core.service.model.FileUpload;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.Decision;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.SubmitApplicationCommand;
@@ -35,7 +41,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /**
- * Unit tests του RequestService με mocks (χωρίς βάση). Οι συναλλαγές ελέγχονται εδώ ως σειρά κλήσεων·
+ * Unit tests των RequestService, RequestSubmissionService και StaffRequestService με mocks (χωρίς βάση).
+ * Οι συναλλαγές ελέγχονται εδώ ως σειρά κλήσεων·
  * το πραγματικό rollback (T08, T17) θέλει integration test με PostgreSQL.
  */
 class RequestServiceTest {
@@ -57,6 +64,8 @@ class RequestServiceTest {
 
     FileStorageService storage;
     RequestService service;
+    RequestSubmissionService submissionService;
+    StaffRequestService staffService;
 
     Department dep1 = department(1);
     Department dep2 = department(2);
@@ -69,8 +78,14 @@ class RequestServiceTest {
     @BeforeEach
     void setUp() {
         storage = new FileStorageService(tempDir.toString());
-        service = new RequestService(applications, documents, comments, history, users,
-                new ActorLoader(users), catalog, protocols, storage, txManager, clock);
+        ActorLoader actors = new ActorLoader(users);
+        StatusHistoryRecorder historyRecorder = new StatusHistoryRecorder(history);
+        RequestDocumentValidator documentValidator = new RequestDocumentValidator(catalog, storage);
+        service = new RequestService(applications, documents, comments, history, actors, storage, clock);
+        submissionService = new RequestSubmissionService(applications, documents, actors, catalog, protocols, storage,
+                documentValidator, historyRecorder, txManager, clock);
+        staffService = new StaffRequestService(applications, documents, comments, history, users, actors,
+                historyRecorder, clock);
         for (User u : List.of(citizen, otherCitizen, employee, employeeOtherDep)) {
             when(users.findById(u.getId())).thenReturn(Optional.of(u));
         }
@@ -85,7 +100,7 @@ class RequestServiceTest {
     void submit_valid_createsPendingWithProtocolAndHistory() {
         when(protocols.next()).thenReturn("MCG-2026-000001");
 
-        Application app = service.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null));
+        Application app = submissionService.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null));
 
         assertThat(app.getStatus()).isEqualTo(Applicationstatus.PENDING);
         assertThat(app.getProtocolnumber()).isEqualTo("MCG-2026-000001");
@@ -97,7 +112,7 @@ class RequestServiceTest {
 
     @Test
     void submit_missingMandatoryDocument_is400_andNothingIsWritten() { // T07
-        assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(), null)))
+        assertThatThrownBy(() -> submissionService.submit(citizen.getId(), command(List.of(), null)))
                 .isInstanceOf(BusinessRuleException.class)
                 .hasMessageContaining("Ταυτότητα");
         verify(applications, never()).saveAndFlush(any());
@@ -107,7 +122,7 @@ class RequestServiceTest {
     @Test
     void submit_fakePdf_isRejected() {
         FileUpload fake = new FileUpload("x.pdf", "application/pdf", "not a pdf".getBytes().length, "not a pdf".getBytes(), "Ταυτότητα");
-        assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(fake), null)))
+        assertThatThrownBy(() -> submissionService.submit(citizen.getId(), command(List.of(fake), null)))
                 .isInstanceOf(BusinessRuleException.class);
     }
 
@@ -117,7 +132,7 @@ class RequestServiceTest {
         when(catalog.requireProcedure(any())).thenThrow(new RemoteUnavailableException("down", null));
         when(protocols.next()).thenReturn("MCG-2026-000009");
 
-        Application app = service.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null));
+        Application app = submissionService.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null));
 
         assertThat(app.getStatus()).isEqualTo(Applicationstatus.PENDING);
         verify(catalog, never()).requireProcedure(any());
@@ -131,7 +146,7 @@ class RequestServiceTest {
                 .doAnswer(inv -> withId(inv.getArgument(0, Application.class), 501))
                 .when(applications).saveAndFlush(any());
 
-        Application app = service.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null));
+        Application app = submissionService.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null));
 
         assertThat(app.getProtocolnumber()).isEqualTo("MCG-2026-000002");
         verify(txManager, times(1)).rollback(any());
@@ -143,7 +158,7 @@ class RequestServiceTest {
         when(protocols.next()).thenReturn("MCG-2026-000003");
         when(history.save(any())).thenThrow(new IllegalStateException("forced failure"));
 
-        assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null)))
+        assertThatThrownBy(() -> submissionService.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), null)))
                 .isInstanceOf(IllegalStateException.class);
         verify(txManager).rollback(any());
         verify(txManager, never()).commit(any());
@@ -155,10 +170,10 @@ class RequestServiceTest {
     void submit_sameIdempotencyKeySamePayload_returnsSameApplication() { // A2 / T24
         List<FileUpload> files = List.of(pdf("Ταυτότητα"));
         Application previous = application(42, citizen, type, Applicationstatus.PENDING);
-        previous.setPayloadHash(RequestService.hashPayload(type.getId(), "περιγραφή", files));
+        previous.setPayloadHash(PayloadHashes.hashPayload(type.getId(), "περιγραφή", files));
         when(applications.findByIdempotencyKey("key-1")).thenReturn(Optional.of(previous));
 
-        Application app = service.submit(citizen.getId(), command(files, "key-1"));
+        Application app = submissionService.submit(citizen.getId(), command(files, "key-1"));
 
         assertThat(app).isSameAs(previous);
         verify(applications, never()).saveAndFlush(any());
@@ -170,13 +185,13 @@ class RequestServiceTest {
         previous.setPayloadHash("other");
         when(applications.findByIdempotencyKey("key-1")).thenReturn(Optional.of(previous));
 
-        assertThatThrownBy(() -> service.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), "key-1")))
+        assertThatThrownBy(() -> submissionService.submit(citizen.getId(), command(List.of(pdf("Ταυτότητα")), "key-1")))
                 .isInstanceOf(ConflictException.class);
     }
 
     @Test
     void submit_byEmployee_isForbidden() {
-        assertThatThrownBy(() -> service.submit(employee.getId(), command(List.of(), null)))
+        assertThatThrownBy(() -> submissionService.submit(employee.getId(), command(List.of(), null)))
                 .isInstanceOf(ForbiddenException.class);
     }
 
@@ -198,7 +213,7 @@ class RequestServiceTest {
         Document a2 = withId(new Document(), 3);
         a2.setDocumentType("Ταυτότητα");
 
-        assertThat(RequestService.currentDocuments(List.of(a1, b, a2))).containsExactly(a2, b);
+        assertThat(ApplicationDocuments.currentDocuments(List.of(a1, b, a2))).containsExactly(a2, b);
     }
 
     // ------------------------------------------------------------------ UC-11
@@ -208,7 +223,7 @@ class RequestServiceTest {
         Application app = application(42, citizen, type, Applicationstatus.PENDING);
         when(applications.findByIdForUpdate(42L)).thenReturn(Optional.of(app));
 
-        assertThatThrownBy(() -> service.decide(employee.getId(), 42L, Decision.REJECT, "  "))
+        assertThatThrownBy(() -> staffService.decide(employee.getId(), 42L, Decision.REJECT, "  "))
                 .isInstanceOf(BusinessRuleException.class);
         assertThat(app.getStatus()).isEqualTo(Applicationstatus.PENDING);
         verify(history, never()).save(any());
@@ -219,7 +234,7 @@ class RequestServiceTest {
         Application app = application(42, citizen, type, Applicationstatus.APPROVED);
         when(applications.findByIdForUpdate(42L)).thenReturn(Optional.of(app));
 
-        assertThatThrownBy(() -> service.decide(employee.getId(), 42L, Decision.REJECT, "λόγος"))
+        assertThatThrownBy(() -> staffService.decide(employee.getId(), 42L, Decision.REJECT, "λόγος"))
                 .isInstanceOf(ConflictException.class);
     }
 
@@ -228,7 +243,7 @@ class RequestServiceTest {
         Application app = application(42, citizen, type, Applicationstatus.PENDING);
         when(applications.findByIdForUpdate(42L)).thenReturn(Optional.of(app));
 
-        assertThatThrownBy(() -> service.decide(employeeOtherDep.getId(), 42L, Decision.APPROVE, null))
+        assertThatThrownBy(() -> staffService.decide(employeeOtherDep.getId(), 42L, Decision.APPROVE, null))
                 .isInstanceOf(ForbiddenException.class);
     }
 
@@ -237,7 +252,7 @@ class RequestServiceTest {
         Application app = application(42, citizen, type, Applicationstatus.PENDING);
         when(applications.findByIdForUpdate(42L)).thenReturn(Optional.of(app));
 
-        service.decide(employee.getId(), 42L, Decision.APPROVE, null);
+        staffService.decide(employee.getId(), 42L, Decision.APPROVE, null);
 
         assertThat(app.getStatus()).isEqualTo(Applicationstatus.APPROVED);
         assertThat(app.getDecidedAt()).isEqualTo(clock.instant());
@@ -246,10 +261,14 @@ class RequestServiceTest {
 
     @Test
     void transitionTable_onlyFromPending() {
-        assertThat(RequestService.isAllowedTransition(Applicationstatus.PENDING, Applicationstatus.APPROVED)).isTrue();
-        assertThat(RequestService.isAllowedTransition(Applicationstatus.PENDING, Applicationstatus.REJECTED)).isTrue();
-        assertThat(RequestService.isAllowedTransition(Applicationstatus.APPROVED, Applicationstatus.REJECTED)).isFalse();
-        assertThat(RequestService.isAllowedTransition(Applicationstatus.REJECTED, Applicationstatus.PENDING)).isFalse();
+        assertThat(ApplicationRules.isAllowedTransition(Applicationstatus.PENDING, Applicationstatus.APPROVED))
+                .isTrue();
+        assertThat(ApplicationRules.isAllowedTransition(Applicationstatus.PENDING, Applicationstatus.REJECTED))
+                .isTrue();
+        assertThat(ApplicationRules.isAllowedTransition(Applicationstatus.APPROVED, Applicationstatus.REJECTED))
+                .isFalse();
+        assertThat(ApplicationRules.isAllowedTransition(Applicationstatus.REJECTED, Applicationstatus.PENDING))
+                .isFalse();
     }
 
     // ------------------------------------------------------------------ UC-09
@@ -260,7 +279,7 @@ class RequestServiceTest {
         app.setAssignedEmployee(employee);
         when(applications.findByIdForUpdate(42L)).thenReturn(Optional.of(app));
 
-        assertThatThrownBy(() -> service.assign(employee.getId(), 42L, employee.getId()))
+        assertThatThrownBy(() -> staffService.assign(employee.getId(), 42L, employee.getId()))
                 .isInstanceOf(ConflictException.class);
     }
 
@@ -269,7 +288,7 @@ class RequestServiceTest {
         Application app = application(42, citizen, type, Applicationstatus.PENDING);
         when(applications.findByIdForUpdate(42L)).thenReturn(Optional.of(app));
 
-        assertThatThrownBy(() -> service.assign(employee.getId(), 42L, employeeOtherDep.getId()))
+        assertThatThrownBy(() -> staffService.assign(employee.getId(), 42L, employeeOtherDep.getId()))
                 .isInstanceOf(ConflictException.class);
     }
 

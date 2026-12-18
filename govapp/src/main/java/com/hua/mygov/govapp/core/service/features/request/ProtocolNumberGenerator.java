@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.request;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;

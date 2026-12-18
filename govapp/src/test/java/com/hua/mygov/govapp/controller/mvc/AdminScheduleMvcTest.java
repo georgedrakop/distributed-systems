@@ -6,8 +6,12 @@ import com.hua.mygov.govapp.controller.mvc.AdminMvcController.ScheduleRow;
 import com.hua.mygov.govapp.core.model.entity.Department;
 import com.hua.mygov.govapp.core.model.entity.ServiceSchedule;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
-import com.hua.mygov.govapp.core.service.AdminService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
+import com.hua.mygov.govapp.core.service.features.admin.ApplicationTypeAdminService;
+import com.hua.mygov.govapp.core.service.features.admin.DepartmentAdminService;
+import com.hua.mygov.govapp.core.service.features.admin.DocumentRequirementAdminService;
+import com.hua.mygov.govapp.core.service.features.admin.StaffAccountService;
+import com.hua.mygov.govapp.core.service.features.admin.StatisticsService;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ScheduleEntryCommand;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,9 +39,11 @@ import static org.mockito.Mockito.when;
  */
 class AdminScheduleMvcTest {
 
-    AdminService adminService = mock(AdminService.class);
+    DepartmentAdminService departmentAdminService = mock(DepartmentAdminService.class);
     CurrentUserProvider currentUser = mock(CurrentUserProvider.class);
-    AdminMvcController controller = new AdminMvcController(adminService, currentUser);
+    AdminMvcController controller = new AdminMvcController(departmentAdminService,
+            mock(ApplicationTypeAdminService.class), mock(DocumentRequirementAdminService.class),
+            mock(StaffAccountService.class), mock(StatisticsService.class), currentUser);
     Department department;
 
     @BeforeEach
@@ -46,13 +52,13 @@ class AdminScheduleMvcTest {
         department.setName("Δημοτολόγιο");
         ReflectionTestUtils.setField(department, "id", 7L);
         when(currentUser.requiredAdminId()).thenReturn(1L);
-        when(adminService.getDepartment(7L)).thenReturn(department);
+        when(departmentAdminService.getDepartment(7L)).thenReturn(department);
     }
 
     @Test
     @SuppressWarnings("unchecked")
     void get_showsSevenDaysFromMonday_withGreekLabels_andCurrentSchedule() {
-        when(adminService.getSchedule(7L)).thenReturn(List.of(slot(DayOfWeek.TUESDAY, 8, 30, 14, 30, 15)));
+        when(departmentAdminService.getSchedule(7L)).thenReturn(List.of(slot(DayOfWeek.TUESDAY, 8, 30, 14, 30, 15)));
         ExtendedModelMap model = new ExtendedModelMap();
 
         String view = controller.scheduleForm(7L, model);
@@ -71,7 +77,7 @@ class AdminScheduleMvcTest {
 
     @Test
     void get_newDepartmentWithoutSchedule_allDaysClosed() {
-        when(adminService.getSchedule(7L)).thenReturn(List.of());
+        when(departmentAdminService.getSchedule(7L)).thenReturn(List.of());
         ExtendedModelMap model = new ExtendedModelMap();
 
         controller.scheduleForm(7L, model);
@@ -95,7 +101,7 @@ class AdminScheduleMvcTest {
 
         assertThat(view).isEqualTo("redirect:/admin/departments/7/schedule");
         ArgumentCaptor<List<ScheduleEntryCommand>> saved = ArgumentCaptor.forClass(List.class);
-        verify(adminService).setSchedule(eq(1L), eq(7L), saved.capture());
+        verify(departmentAdminService).setSchedule(eq(1L), eq(7L), saved.capture());
         assertThat(saved.getValue()).containsExactly(
                 new ScheduleEntryCommand(DayOfWeek.MONDAY, LocalTime.of(9, 0), LocalTime.of(13, 0), 30),
                 new ScheduleEntryCommand(DayOfWeek.WEDNESDAY, LocalTime.of(10, 0), LocalTime.of(14, 0), 20));
@@ -105,7 +111,7 @@ class AdminScheduleMvcTest {
     @Test
     @SuppressWarnings("unchecked")
     void post_invalidSchedule_showsFormAgainWithErrorAndWhatWasTyped() {
-        when(adminService.setSchedule(eq(1L), eq(7L), anyList()))
+        when(departmentAdminService.setSchedule(eq(1L), eq(7L), anyList()))
                 .thenThrow(new BusinessRuleException("Η ώρα έναρξης πρέπει να είναι πριν από τη λήξη (Δευτέρα)."));
         ScheduleForm form = form(entry(DayOfWeek.MONDAY, true, 14, 0, 9, 0, 30));
         ExtendedModelMap model = new ExtendedModelMap();
@@ -128,14 +134,14 @@ class AdminScheduleMvcTest {
         controller.saveSchedule(7L, form, new BeanPropertyBindingResult(form, "scheduleForm"), redirect,
                 new ExtendedModelMap());
 
-        verify(adminService).setSchedule(eq(1L), eq(7L), eq(List.of()));
+        verify(departmentAdminService).setSchedule(eq(1L), eq(7L), eq(List.of()));
         assertThat((String) redirect.getFlashAttributes().get("successMessage")).contains("δεν δέχεται πλέον ραντεβού");
     }
 
     @Test
     void dayLabel_isGreek() {
-        assertThat(AdminService.dayLabel(DayOfWeek.MONDAY)).isEqualTo("Δευτέρα");
-        assertThat(AdminService.dayLabel(DayOfWeek.SUNDAY)).isEqualTo("Κυριακή");
+        assertThat(DepartmentAdminService.dayLabel(DayOfWeek.MONDAY)).isEqualTo("Δευτέρα");
+        assertThat(DepartmentAdminService.dayLabel(DayOfWeek.SUNDAY)).isEqualTo("Κυριακή");
     }
 
     // ---------- helpers

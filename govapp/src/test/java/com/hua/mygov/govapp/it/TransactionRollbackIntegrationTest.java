@@ -13,7 +13,8 @@ import com.hua.mygov.govapp.core.model.repository.DepartmentRepository;
 import com.hua.mygov.govapp.core.model.repository.DocumentRepository;
 import com.hua.mygov.govapp.core.model.repository.StatusHistoryRepository;
 import com.hua.mygov.govapp.core.model.repository.UserRepository;
-import com.hua.mygov.govapp.core.service.RequestService;
+import com.hua.mygov.govapp.core.service.features.request.RequestSubmissionService;
+import com.hua.mygov.govapp.core.service.features.request.StaffRequestService;
 import com.hua.mygov.govapp.core.service.model.FileUpload;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.Decision;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.SubmitApplicationCommand;
@@ -81,7 +82,8 @@ class TransactionRollbackIntegrationTest {
     @MockitoBean emailSentPort emailSender;
     @MockitoBean ProcedureReceiverPort mitos;
 
-    @Autowired RequestService requestService;
+    @Autowired RequestSubmissionService requestSubmissionService;
+    @Autowired StaffRequestService staffRequestService;
     @Autowired ApplicationRepository applications;
     @Autowired ApplicationTypeRepository types;
     @Autowired DepartmentRepository departments;
@@ -120,7 +122,7 @@ class TransactionRollbackIntegrationTest {
     void submit_withoutFailure_writesApplicationDocumentsHistoryAndFiles() throws IOException {
         long filesBefore = countFiles();
 
-        Application app = requestService.submit(citizen.getId(), new SubmitApplicationCommand(
+        Application app = requestSubmissionService.submit(citizen.getId(), new SubmitApplicationCommand(
                 type.getId(), "κανονική υποβολή", List.of(pdf("a.pdf"), pdf("b.pdf")), UUID.randomUUID().toString()));
 
         assertThat(applications.findById(app.getId())).isPresent();
@@ -142,7 +144,7 @@ class TransactionRollbackIntegrationTest {
         long filesBefore = countFiles();
         String key = UUID.randomUUID().toString();
 
-        assertThatThrownBy(() -> requestService.submit(citizen.getId(), new SubmitApplicationCommand(
+        assertThatThrownBy(() -> requestSubmissionService.submit(citizen.getId(), new SubmitApplicationCommand(
                 type.getId(), FORCE, List.of(pdf("a.pdf"), pdf("b.pdf")), key)))
                 .hasStackTraceContaining("forced failure");
 
@@ -153,7 +155,7 @@ class TransactionRollbackIntegrationTest {
         assertThat(countFiles()).as("αρχεία στον δίσκο (και στο tmp/)").isEqualTo(filesBefore);
 
         // Επανάληψη από τον πολίτη με το ΙΔΙΟ κλειδί: δημιουργείται κανονικά (δεν υπάρχει «μισό» αίτημα να επιστραφεί)
-        Application retry = requestService.submit(citizen.getId(), new SubmitApplicationCommand(
+        Application retry = requestSubmissionService.submit(citizen.getId(), new SubmitApplicationCommand(
                 type.getId(), "δεύτερη προσπάθεια", List.of(pdf("a.pdf")), key));
         assertThat(retry.getStatus()).isEqualTo(Applicationstatus.PENDING);
         assertThat(documents.findByApplicationId(retry.getId())).hasSize(1);
@@ -166,10 +168,10 @@ class TransactionRollbackIntegrationTest {
      */
     @Test
     void decide_failureAtHistoryInsert_keepsApplicationPending() {
-        Application app = requestService.submit(citizen.getId(), new SubmitApplicationCommand(
+        Application app = requestSubmissionService.submit(citizen.getId(), new SubmitApplicationCommand(
                 type.getId(), "για απόφαση", List.of(), UUID.randomUUID().toString()));
 
-        assertThatThrownBy(() -> requestService.decide(employee.getId(), app.getId(), Decision.REJECT, FORCE))
+        assertThatThrownBy(() -> staffRequestService.decide(employee.getId(), app.getId(), Decision.REJECT, FORCE))
                 .hasStackTraceContaining("forced failure");
 
         Application reloaded = applications.findById(app.getId()).orElseThrow();
@@ -179,7 +181,7 @@ class TransactionRollbackIntegrationTest {
         assertThat(history.findByApplicationIdOrderByChangedAtAsc(app.getId())).hasSize(1);
 
         // Το rollback απελευθέρωσε και το lock (FOR UPDATE): η επόμενη απόφαση περνά
-        requestService.decide(employee.getId(), app.getId(), Decision.REJECT, "Ελλιπή στοιχεία");
+        staffRequestService.decide(employee.getId(), app.getId(), Decision.REJECT, "Ελλιπή στοιχεία");
         assertThat(applications.findById(app.getId()).orElseThrow().getStatus()).isEqualTo(Applicationstatus.REJECTED);
         assertThat(history.findByApplicationIdOrderByChangedAtAsc(app.getId())).hasSize(2);
     }

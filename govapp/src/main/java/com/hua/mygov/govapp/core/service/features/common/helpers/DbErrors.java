@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.common.helpers;
 
 import org.hibernate.exception.ConstraintViolationException;
 
@@ -9,12 +9,12 @@ import java.util.Locale;
  * Αναγνώριση ποιο constraint της βάσης παραβιάστηκε, ώστε το service να μεταφράσει το σφάλμα
  * σε επιχειρησιακό αποτέλεσμα (π.χ. 23P01 exclusion -> 409, UNIQUE πρωτοκόλλου -> νέα προσπάθεια).
  */
-final class DbErrors {
+public final class DbErrors {
 
     /** PostgreSQL SQLSTATE για exclusion_violation. */
-    static final String EXCLUSION_VIOLATION = "23P01";
+    public static final String EXCLUSION_VIOLATION = "23P01";
     /** PostgreSQL SQLSTATE για unique_violation. */
-    static final String UNIQUE_VIOLATION = "23505";
+    public static final String UNIQUE_VIOLATION = "23505";
 
     private DbErrors() {
     }
@@ -25,7 +25,7 @@ final class DbErrors {
      * όνομα που επιστρέφει η PostgreSQL, ανεξάρτητα από τη διατύπωση του μηνύματος)· αν δεν βρεθεί εκεί, από το
      * κείμενο του σφάλματος ως εφεδρεία.
      */
-    static boolean violates(Throwable error, String constraintName) {
+    public static boolean violates(Throwable error, String constraintName) {
         String needle = constraintName.toLowerCase(Locale.ROOT);
         Throwable t = error;
         int depth = 0;
@@ -59,7 +59,7 @@ final class DbErrors {
     }
 
     /** true αν κάποια αιτία είναι SQLException με το συγκεκριμένο SQLSTATE. */
-    static boolean hasSqlState(Throwable error, String sqlState) {
+    public static boolean hasSqlState(Throwable error, String sqlState) {
         Throwable t = error;
         int depth = 0;
         while (t != null && depth++ < 20) {

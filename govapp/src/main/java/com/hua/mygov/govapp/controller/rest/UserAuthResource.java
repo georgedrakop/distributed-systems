@@ -5,7 +5,7 @@ import com.hua.mygov.govapp.controller.rest.model.LoginRequest;
 import com.hua.mygov.govapp.controller.rest.model.LoginResponse;
 import com.hua.mygov.govapp.core.model.entity.User;
 import com.hua.mygov.govapp.core.security.JwtService;
-import com.hua.mygov.govapp.core.service.AuthService;
+import com.hua.mygov.govapp.core.service.features.auth.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;

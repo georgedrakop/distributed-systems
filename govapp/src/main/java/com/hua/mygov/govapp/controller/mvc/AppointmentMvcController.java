@@ -3,12 +3,12 @@ package com.hua.mygov.govapp.controller.mvc;
 import com.hua.mygov.govapp.core.model.entity.Appointment;
 import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
-import com.hua.mygov.govapp.core.service.AdminService;
-import com.hua.mygov.govapp.core.service.AppointmentService;
-import com.hua.mygov.govapp.core.service.RequestService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.admin.DepartmentAdminService;
+import com.hua.mygov.govapp.core.service.features.appointment.AppointmentService;
+import com.hua.mygov.govapp.core.service.features.request.RequestService;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.BookAppointmentCommand;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -44,23 +44,23 @@ public class AppointmentMvcController {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
 
     private final AppointmentService appointmentService;
-    private final AdminService adminService;
+    private final DepartmentAdminService departmentAdminService;
     private final RequestService requestService;
     private final CurrentUserProvider currentUserProvider;
     private final Clock clock;
 
     public AppointmentMvcController(final AppointmentService appointmentService,
-                                    final AdminService adminService,
+                                    final DepartmentAdminService departmentAdminService,
                                     final RequestService requestService,
                                     final CurrentUserProvider currentUserProvider,
                                     final Clock clock) {
         if (appointmentService == null) throw new NullPointerException();
-        if (adminService == null) throw new NullPointerException();
+        if (departmentAdminService == null) throw new NullPointerException();
         if (requestService == null) throw new NullPointerException();
         if (currentUserProvider == null) throw new NullPointerException();
         if (clock == null) throw new NullPointerException();
         this.appointmentService = appointmentService;
-        this.adminService = adminService;
+        this.departmentAdminService = departmentAdminService;
         this.requestService = requestService;
         this.currentUserProvider = currentUserProvider;
         this.clock = clock;
@@ -183,7 +183,7 @@ public class AppointmentMvcController {
                                      final Long departmentId, final LocalDate date) {
         model.addAttribute("pageTitle", "Τα ραντεβού μου");
         model.addAttribute("appointments", this.appointmentService.getMyAppointments(citizenId));
-        model.addAttribute("departments", this.adminService.listDepartments());
+        model.addAttribute("departments", this.departmentAdminService.listDepartments());
         model.addAttribute("applications", this.requestService.getMyApplications(citizenId).stream()
                 .filter(a -> a.getStatus() == Applicationstatus.PENDING)
                 .toList());

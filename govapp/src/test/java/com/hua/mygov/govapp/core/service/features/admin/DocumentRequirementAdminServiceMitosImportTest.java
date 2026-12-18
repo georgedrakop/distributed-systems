@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.admin;
 
 import com.hua.mygov.govapp.core.model.entity.ApplicationType;
 import com.hua.mygov.govapp.core.model.entity.Department;
@@ -7,15 +7,15 @@ import com.hua.mygov.govapp.core.model.entity.User;
 import com.hua.mygov.govapp.core.model.enums.Role;
 import com.hua.mygov.govapp.core.model.repository.*;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
+import com.hua.mygov.govapp.core.service.features.catalog.CatalogService;
+import com.hua.mygov.govapp.core.service.features.common.ActorLoader;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.MitosImportResult;
 import com.hua.mygov.govapp.integration.dto.ProcedureDTO;
 import com.hua.mygov.govapp.integration.exception.RemoteUnavailableException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.security.crypto.password.PasswordEncoder;
 
-import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 
@@ -26,24 +26,21 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 /** UC-13: εισαγωγή δικαιολογητικών από το MITOS (GET → DocumentRequirement). */
-class AdminServiceMitosImportTest {
+class DocumentRequirementAdminServiceMitosImportTest {
 
     ApplicationTypeRepository types = mock(ApplicationTypeRepository.class);
     DocumentRequirementRepository requirements = mock(DocumentRequirementRepository.class);
     UserRepository users = mock(UserRepository.class);
     CatalogService catalog = mock(CatalogService.class);
 
-    AdminService service;
+    DocumentRequirementAdminService service;
     Department dep = department(1);
     User admin = user(1, Role.ADMIN, null);
     ApplicationType type = type(100, dep);
 
     @BeforeEach
     void setUp() {
-        service = new AdminService(types, requirements, mock(DepartmentRepository.class),
-                mock(ServiceScheduleRepository.class), mock(ApplicationRepository.class),
-                mock(ProblemReportRepository.class), users, catalog, new ActorLoader(users),
-                mock(PasswordEncoder.class), Clock.systemUTC());
+        service = new DocumentRequirementAdminService(types, requirements, catalog, new ActorLoader(users));
         when(users.findById(admin.getId())).thenReturn(Optional.of(admin));
         when(types.findById(type.getId())).thenReturn(Optional.of(type));
         type.setMitosId("451238");
@@ -90,9 +87,9 @@ class AdminServiceMitosImportTest {
     @Test
     void shorten_cutsAtWordBoundary() {
         String longText = "Υπεύθυνη δήλωση ".repeat(20);
-        String shortName = AdminService.shorten(longText, 40);
+        String shortName = DocumentRequirementAdminService.shorten(longText, 40);
         assertThat(shortName).hasSizeLessThanOrEqualTo(40).endsWith("…");
-        assertThat(AdminService.shorten("  Λογαριασμός   ΔΕΚΟ ", 40)).isEqualTo("Λογαριασμός ΔΕΚΟ");
+        assertThat(DocumentRequirementAdminService.shorten("  Λογαριασμός   ΔΕΚΟ ", 40)).isEqualTo("Λογαριασμός ΔΕΚΟ");
     }
 
     private static ProcedureDTO procedure(List<ProcedureDTO.Evidence> evidences) {

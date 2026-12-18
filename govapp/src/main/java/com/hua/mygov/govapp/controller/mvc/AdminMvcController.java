@@ -6,15 +6,19 @@ import com.hua.mygov.govapp.core.model.entity.ServiceSchedule;
 import com.hua.mygov.govapp.core.model.entity.User;
 import com.hua.mygov.govapp.core.model.enums.Role;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
-import com.hua.mygov.govapp.core.service.AdminService;
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.admin.ApplicationTypeAdminService;
+import com.hua.mygov.govapp.core.service.features.admin.DepartmentAdminService;
+import com.hua.mygov.govapp.core.service.features.admin.DocumentRequirementAdminService;
+import com.hua.mygov.govapp.core.service.features.admin.StaffAccountService;
+import com.hua.mygov.govapp.core.service.features.admin.StatisticsService;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ApplicationTypeCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.RequirementCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ScheduleEntryCommand;
-import com.hua.mygov.govapp.core.service.model.ServiceResults.MitosImportResult;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.StaffAccountCommand;
+import com.hua.mygov.govapp.core.service.model.ServiceResults.MitosImportResult;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Max;
@@ -54,13 +58,30 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @PreAuthorize("hasRole('ADMIN')")
 public class AdminMvcController {
 
-    private final AdminService adminService;
+    private final DepartmentAdminService departmentAdminService;
+    private final ApplicationTypeAdminService applicationTypeAdminService;
+    private final DocumentRequirementAdminService documentRequirementAdminService;
+    private final StaffAccountService staffAccountService;
+    private final StatisticsService statisticsService;
     private final CurrentUserProvider currentUserProvider;
 
-    public AdminMvcController(final AdminService adminService, final CurrentUserProvider currentUserProvider) {
-        if (adminService == null) throw new NullPointerException();
+    public AdminMvcController(final DepartmentAdminService departmentAdminService,
+                              final ApplicationTypeAdminService applicationTypeAdminService,
+                              final DocumentRequirementAdminService documentRequirementAdminService,
+                              final StaffAccountService staffAccountService,
+                              final StatisticsService statisticsService,
+                              final CurrentUserProvider currentUserProvider) {
+        if (departmentAdminService == null) throw new NullPointerException();
+        if (applicationTypeAdminService == null) throw new NullPointerException();
+        if (documentRequirementAdminService == null) throw new NullPointerException();
+        if (staffAccountService == null) throw new NullPointerException();
+        if (statisticsService == null) throw new NullPointerException();
         if (currentUserProvider == null) throw new NullPointerException();
-        this.adminService = adminService;
+        this.departmentAdminService = departmentAdminService;
+        this.applicationTypeAdminService = applicationTypeAdminService;
+        this.documentRequirementAdminService = documentRequirementAdminService;
+        this.staffAccountService = staffAccountService;
+        this.statisticsService = statisticsService;
         this.currentUserProvider = currentUserProvider;
     }
 
@@ -83,7 +104,7 @@ public class AdminMvcController {
             @NotBlank(message = "Ο κωδικός είναι υποχρεωτικός")
             @Size(min = 8, max = 72, message = "Ο κωδικός πρέπει να έχει 8 έως 72 χαρακτήρες") String password,
             @NotNull(message = "Επιλέξτε ρόλο") Role role,
-            Long departmentId // υποχρεωτικό όταν role == EMPLOYEE (ελέγχεται στο AdminService)
+            Long departmentId // υποχρεωτικό όταν role == EMPLOYEE (ελέγχεται στο StaffAccountService)
     ) {}
 
     @GetMapping
@@ -97,7 +118,7 @@ public class AdminMvcController {
                                    @RequestParam(required = false) final String description,
                                    final RedirectAttributes redirect) {
         final long adminId = this.currentUserProvider.requiredAdminId();
-        final Department created = this.adminService.createDepartment(adminId, name, description);
+        final Department created = this.departmentAdminService.createDepartment(adminId, name, description);
         redirect.addFlashAttribute("successMessage", "Δημιουργήθηκε το τμήμα «" + created.getName() + "».");
         return "redirect:/admin#departments";
     }
@@ -114,7 +135,8 @@ public class AdminMvcController {
             return "admin/dashboard";
         }
         try {
-            final ApplicationType created = this.adminService.createApplicationType(adminId, new ApplicationTypeCommand(
+            final ApplicationType created = this.applicationTypeAdminService.createApplicationType(
+                    adminId, new ApplicationTypeCommand(
                     form.name(), form.description(), form.departmentId(), form.mitosId(), form.deadlineDays()));
             redirect.addFlashAttribute("successMessage", "Η υπηρεσία «" + created.getName()
                     + "» δημιουργήθηκε. Προσθέστε τώρα τα δικαιολογητικά της.");
@@ -131,7 +153,7 @@ public class AdminMvcController {
     @GetMapping("/types/{id}")
     public String editType(@PathVariable final Long id, final Model model) {
         final long adminId = this.currentUserProvider.requiredAdminId();
-        final ApplicationType type = this.adminService.getType(adminId, id);
+        final ApplicationType type = this.applicationTypeAdminService.getType(adminId, id);
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", new CreateTypeForm(type.getName(), type.getDescription(),
                     type.getDepartment() != null ? type.getDepartment().getId() : null,
@@ -150,19 +172,19 @@ public class AdminMvcController {
         final long adminId = this.currentUserProvider.requiredAdminId();
         if (bindingResult.hasErrors()) {
             model.addAttribute("errorMessage", "Ελέγξτε τα στοιχεία της υπηρεσίας.");
-            this.populateTypeForm(model, adminId, this.adminService.getType(adminId, id));
+            this.populateTypeForm(model, adminId, this.applicationTypeAdminService.getType(adminId, id));
             return "admin/type-form";
         }
         try {
             // κενό mitosId = αφαίρεση κωδικού· το service ελέγχει με GET στο MITOS όποιον κωδικό δοθεί
-            this.adminService.updateApplicationType(adminId, id, new ApplicationTypeCommand(
+            this.applicationTypeAdminService.updateApplicationType(adminId, id, new ApplicationTypeCommand(
                     form.name(), form.description() == null ? "" : form.description(), form.departmentId(),
                     form.mitosId() == null ? "" : form.mitosId(), form.deadlineDays()));
             redirect.addFlashAttribute("successMessage", "Οι αλλαγές αποθηκεύτηκαν.");
             return "redirect:/admin/types/" + id;
         } catch (ConflictException | BusinessRuleException | NotFoundException e) {
             model.addAttribute("errorMessage", e.getMessage());
-            this.populateTypeForm(model, adminId, this.adminService.getType(adminId, id));
+            this.populateTypeForm(model, adminId, this.applicationTypeAdminService.getType(adminId, id));
             return "admin/type-form";
         }
     }
@@ -174,7 +196,8 @@ public class AdminMvcController {
                                  @RequestParam(required = false) final String instructions,
                                  final RedirectAttributes redirect) {
         final long adminId = this.currentUserProvider.requiredAdminId();
-        this.adminService.addRequirement(adminId, id, new RequirementCommand(name, mandatory, instructions));
+        this.documentRequirementAdminService.addRequirement(
+                adminId, id, new RequirementCommand(name, mandatory, instructions));
         redirect.addFlashAttribute("successMessage", "Προστέθηκε το δικαιολογητικό «" + name.trim() + "».");
         return "redirect:/admin/types/" + id + "#requirements";
     }
@@ -183,7 +206,7 @@ public class AdminMvcController {
     @PostMapping("/types/{id}/requirements/mitos")
     public String importRequirementsFromMitos(@PathVariable final Long id, final RedirectAttributes redirect) {
         final long adminId = this.currentUserProvider.requiredAdminId();
-        final MitosImportResult result = this.adminService.importRequirementsFromMitos(adminId, id);
+        final MitosImportResult result = this.documentRequirementAdminService.importRequirementsFromMitos(adminId, id);
         final String skipped = result.skipped() > 0 ? " " + result.skipped() + " υπήρχαν ήδη και παραλείφθηκαν." : "";
         if (result.added() == 0) {
             redirect.addFlashAttribute("infoMessage", "Δεν βρέθηκαν νέα δικαιολογητικά στο MITOS." + skipped);
@@ -198,7 +221,7 @@ public class AdminMvcController {
     @PostMapping("/requirements/{id}/delete")
     public String removeRequirement(@PathVariable final Long id, final RedirectAttributes redirect) {
         final long adminId = this.currentUserProvider.requiredAdminId();
-        final Long typeId = this.adminService.removeRequirement(adminId, id);
+        final Long typeId = this.documentRequirementAdminService.removeRequirement(adminId, id);
         redirect.addFlashAttribute("successMessage", "Το δικαιολογητικό αφαιρέθηκε.");
         return "redirect:/admin/types/" + typeId + "#requirements";
     }
@@ -208,7 +231,7 @@ public class AdminMvcController {
                                    @RequestParam final boolean active,
                                    final RedirectAttributes redirect) {
         final long adminId = this.currentUserProvider.requiredAdminId();
-        this.adminService.setActive(adminId, id, active);
+        this.applicationTypeAdminService.setActive(adminId, id, active);
         redirect.addFlashAttribute("successMessage",
                 active ? "Η υπηρεσία ενεργοποιήθηκε." : "Η υπηρεσία απενεργοποιήθηκε.");
         return "redirect:/admin#types";
@@ -226,7 +249,7 @@ public class AdminMvcController {
             return "admin/dashboard";
         }
         try {
-            final User created = this.adminService.createStaffAccount(adminId, new StaffAccountCommand(
+            final User created = this.staffAccountService.createStaffAccount(adminId, new StaffAccountCommand(
                     form.username(), form.email(), form.password(), form.role(), form.departmentId()));
             redirect.addFlashAttribute("successMessage",
                     "Δημιουργήθηκε ο λογαριασμός «" + created.getUsername() + "».");
@@ -286,8 +309,8 @@ public class AdminMvcController {
 
     @GetMapping("/departments/{id}/schedule")
     public String scheduleForm(@PathVariable final Long id, final Model model) {
-        final Department department = this.adminService.getDepartment(id);
-        final List<ServiceSchedule> schedule = this.adminService.getSchedule(id);
+        final Department department = this.departmentAdminService.getDepartment(id);
+        final List<ServiceSchedule> schedule = this.departmentAdminService.getSchedule(id);
         final Map<DayOfWeek, List<ServiceSchedule>> byDay = schedule.stream()
                 .collect(Collectors.groupingBy(ServiceSchedule::getDayOfWeek));
         final List<ScheduleRow> rows = new ArrayList<>();
@@ -297,7 +320,7 @@ public class AdminMvcController {
                 rows.add(closedRow(day));
             } else {
                 final ServiceSchedule first = intervals.get(0); // ταξινομημένα κατά ώρα έναρξης
-                rows.add(new ScheduleRow(day, AdminService.dayLabel(day), true,
+                rows.add(new ScheduleRow(day, DepartmentAdminService.dayLabel(day), true,
                         first.getOpenTime(), first.getCloseTime(), first.getSlotMinutes()));
             }
         }
@@ -316,7 +339,7 @@ public class AdminMvcController {
                                final RedirectAttributes redirect,
                                final Model model) {
         final long adminId = this.currentUserProvider.requiredAdminId();
-        final Department department = this.adminService.getDepartment(id);
+        final Department department = this.departmentAdminService.getDepartment(id);
         if (bindingResult.hasErrors()) {
             model.addAttribute("errorMessage", "Ελέγξτε τις ώρες: γράψτε τις στη μορφή ΩΩ:ΛΛ (π.χ. 09:00).");
             this.populateSchedule(model, department, rowsFrom(form));
@@ -328,7 +351,7 @@ public class AdminMvcController {
                         e.getSlotMinutes() == null ? 0 : e.getSlotMinutes()))
                 .toList();
         try {
-            this.adminService.setSchedule(adminId, id, entries);
+            this.departmentAdminService.setSchedule(adminId, id, entries);
         } catch (BusinessRuleException e) {
             // Τίποτα δεν αποθηκεύτηκε (μία συναλλαγή). Ξαναδείχνουμε τη φόρμα με ό,τι έγραψε ο admin.
             model.addAttribute("errorMessage", e.getMessage() + " Το ωράριο δεν άλλαξε.");
@@ -352,7 +375,7 @@ public class AdminMvcController {
             if (e == null) {
                 rows.add(closedRow(day));
             } else {
-                rows.add(new ScheduleRow(day, AdminService.dayLabel(day), e.isOpen(),
+                rows.add(new ScheduleRow(day, DepartmentAdminService.dayLabel(day), e.isOpen(),
                         e.getOpenTime() != null ? e.getOpenTime() : DEFAULT_OPEN,
                         e.getCloseTime() != null ? e.getCloseTime() : DEFAULT_CLOSE,
                         e.getSlotMinutes() != null ? e.getSlotMinutes() : DEFAULT_SLOT_MINUTES));
@@ -362,7 +385,8 @@ public class AdminMvcController {
     }
 
     private static ScheduleRow closedRow(final DayOfWeek day) {
-        return new ScheduleRow(day, AdminService.dayLabel(day), false, DEFAULT_OPEN, DEFAULT_CLOSE, DEFAULT_SLOT_MINUTES);
+        return new ScheduleRow(day, DepartmentAdminService.dayLabel(day), false,
+                DEFAULT_OPEN, DEFAULT_CLOSE, DEFAULT_SLOT_MINUTES);
     }
 
     private void populateSchedule(final Model model, final Department department, final List<ScheduleRow> rows) {
@@ -374,17 +398,18 @@ public class AdminMvcController {
     private void populateTypeForm(final Model model, final long adminId, final ApplicationType type) {
         model.addAttribute("pageTitle", type.getName());
         model.addAttribute("type", type);
-        model.addAttribute("departments", this.adminService.listDepartments());
-        model.addAttribute("requirements", this.adminService.listRequirements(adminId, type.getId()));
+        model.addAttribute("departments", this.departmentAdminService.listDepartments());
+        model.addAttribute("requirements",
+                this.documentRequirementAdminService.listRequirements(adminId, type.getId()));
     }
 
     /** Γεμίζει όλη τη σελίδα. Καλείται και όταν ξαναδείχνουμε μια φόρμα μετά από σφάλμα, ώστε να μη χάνονται δεδομένα. */
     private void populateDashboard(final Model model) {
         final long adminId = this.currentUserProvider.requiredAdminId();
         model.addAttribute("pageTitle", "Διαχείριση");
-        model.addAttribute("stats", this.adminService.statistics(adminId));
-        model.addAttribute("departments", this.adminService.listDepartments());
-        model.addAttribute("types", this.adminService.listAllTypes(adminId));
+        model.addAttribute("stats", this.statisticsService.statistics(adminId));
+        model.addAttribute("departments", this.departmentAdminService.listDepartments());
+        model.addAttribute("types", this.applicationTypeAdminService.listAllTypes(adminId));
         if (!model.containsAttribute("typeForm")) {
             model.addAttribute("typeForm", new CreateTypeForm("", "", null, "", 30));
         }

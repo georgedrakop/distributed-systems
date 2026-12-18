@@ -9,23 +9,23 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.Instant;
 
 /** Βοηθητικά αντικείμενα για τα unit tests των services (τα id τα βάζει κανονικά η βάση). */
-final class TestData {
+public final class TestData {
 
     private TestData() {
     }
 
-    static <T> T withId(T entity, long id) {
+    public static <T> T withId(T entity, long id) {
         ReflectionTestUtils.setField(entity, "id", id);
         return entity;
     }
 
-    static Department department(long id) {
+    public static Department department(long id) {
         Department d = withId(new Department(), id);
         d.setName("Τμήμα " + id);
         return d;
     }
 
-    static User user(long id, Role role, Department department) {
+    public static User user(long id, Role role, Department department) {
         User u = withId(new User(), id);
         u.setUsername("user" + id);
         u.setEmail("user" + id + "@example.com");
@@ -36,7 +36,7 @@ final class TestData {
         return u;
     }
 
-    static ApplicationType type(long id, Department department) {
+    public static ApplicationType type(long id, Department department) {
         ApplicationType t = withId(new ApplicationType(), id);
         t.setName("Τύπος " + id);
         t.setDepartment(department);
@@ -45,7 +45,7 @@ final class TestData {
         return t;
     }
 
-    static Application application(long id, User citizen, ApplicationType type, Applicationstatus status) {
+    public static Application application(long id, User citizen, ApplicationType type, Applicationstatus status) {
         Application a = withId(new Application(), id);
         a.setUser(citizen);
         a.setApplicationtype(type);

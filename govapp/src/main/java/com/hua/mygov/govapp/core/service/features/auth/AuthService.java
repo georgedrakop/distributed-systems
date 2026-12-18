@@ -1,4 +1,4 @@
-package com.hua.mygov.govapp.core.service;
+package com.hua.mygov.govapp.core.service.features.auth;
 
 import com.hua.mygov.govapp.core.model.entity.User;
 import com.hua.mygov.govapp.core.model.enums.EmailDeliveryStatus;
@@ -9,11 +9,11 @@ import com.hua.mygov.govapp.core.service.exception.AuthenticationFailedException
 import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.auth.helpers.RegistrationInputs;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.RegisterCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.RegistrationResult;
 import com.hua.mygov.govapp.core.service.model.VerificationCodeIssued;
 import com.hua.mygov.govapp.integration.ports.EmailVerificationPort;
-import org.apache.commons.validator.routines.EmailValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -47,7 +47,6 @@ public class AuthService {
 
     static final Duration CODE_TTL = Duration.ofMinutes(15);   // NFR-03
     static final int MAX_ATTEMPTS = 5;                         // NFR-03
-    static final int MIN_PASSWORD_LENGTH = 8;
 
     private final UserRepository userRepository;
     private final EmailVerificationPort emailVerificationPort;
@@ -74,9 +73,9 @@ public class AuthService {
     // ------------------------------------------------------------------ UC-01
 
     public RegistrationResult register(RegisterCommand cmd) {
-        String email = normalizeEmail(cmd.email());
+        String email = RegistrationInputs.normalizeEmail(cmd.email());
         String username = cmd.username() == null ? "" : cmd.username().trim();
-        validateRegistration(username, email, cmd.password());
+        RegistrationInputs.validateRegistration(username, email, cmd.password());
 
         var existing = userRepository.findByEmailIgnoreCase(email);
         if (existing.isPresent()) {
@@ -126,7 +125,7 @@ public class AuthService {
      * ταυτόχρονες επαναποστολές να σειριοποιούνται και να ισχύει πάντα ο κωδικός του τελευταίου email.
      */
     public RegistrationResult resendCode(String rawEmail) {
-        String email = normalizeEmail(rawEmail);
+        String email = RegistrationInputs.normalizeEmail(rawEmail);
         int code = newCode();
         User user = tx.execute(status -> {
             User u = userRepository.findByEmailForUpdate(email)
@@ -148,7 +147,7 @@ public class AuthService {
      */
     @Transactional(readOnly = true)
     public Optional<EmailDeliveryStatus> deliveryStatus(String rawEmail) {
-        return userRepository.findByEmailIgnoreCase(normalizeEmail(rawEmail))
+        return userRepository.findByEmailIgnoreCase(RegistrationInputs.normalizeEmail(rawEmail))
                 .filter(u -> u.getStatus() == UserStatus.PENDING)
                 .map(User::getEmailDelivery);
     }
@@ -160,7 +159,7 @@ public class AuthService {
      */
     @Transactional(noRollbackFor = BusinessRuleException.class)
     public User verify(String rawEmail, String code) {
-        String email = normalizeEmail(rawEmail);
+        String email = RegistrationInputs.normalizeEmail(rawEmail);
         User user = userRepository.findByEmailForUpdate(email)
                 .orElseThrow(() -> new BusinessRuleException("Λάθος ή ληγμένος κωδικός."));
         if (user.getStatus() == UserStatus.ACTIVE) {
@@ -226,20 +225,4 @@ public class AuthService {
         return 100_000 + random.nextInt(900_000); // 6ψήφιος
     }
 
-    private static String normalizeEmail(String email) {
-        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
-    }
-
-    private static void validateRegistration(String username, String email, String password) {
-        // Χωρίς '@', ώστε η σύνδεση "username ή email" να βρίσκει πάντα το πολύ έναν χρήστη
-        if (username.isBlank() || username.length() > 50 || username.contains("@")) {
-            throw new BusinessRuleException("Μη έγκυρο όνομα χρήστη.");
-        }
-        if (!EmailValidator.getInstance().isValid(email)) {
-            throw new BusinessRuleException("Μη έγκυρη μορφή email.");
-        }
-        if (password == null || password.length() < MIN_PASSWORD_LENGTH) {
-            throw new BusinessRuleException("Ο κωδικός πρέπει να έχει τουλάχιστον " + MIN_PASSWORD_LENGTH + " χαρακτήρες.");
-        }
-    }
 }

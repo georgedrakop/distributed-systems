@@ -3,10 +3,10 @@ package com.hua.mygov.govapp.controller.rest;
 import com.hua.mygov.govapp.controller.rest.error.ApiError;
 import com.hua.mygov.govapp.controller.rest.model.DecisionRequest;
 import com.hua.mygov.govapp.core.security.CurrentUserProvider;
-import com.hua.mygov.govapp.core.service.RequestService;
-import com.hua.mygov.govapp.core.service.mapper.RequestMapper;
 import com.hua.mygov.govapp.core.service.dto.RequestDetailsView;
 import com.hua.mygov.govapp.core.service.dto.RequestView;
+import com.hua.mygov.govapp.core.service.features.request.StaffRequestService;
+import com.hua.mygov.govapp.core.service.mapper.RequestMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -32,17 +32,17 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Αιτήματα υπαλλήλου", description = "Προβολή και απόφαση για αιτήματα του τμήματος (ρόλος EMPLOYEE)")
 public class StaffRequestResource {
 
-    private final RequestService requestService;
+    private final StaffRequestService staffRequestService;
     private final RequestMapper requestMapper;
     private final CurrentUserProvider currentUserProvider;
 
-    public StaffRequestResource(final RequestService requestService,
+    public StaffRequestResource(final StaffRequestService staffRequestService,
                                 final RequestMapper requestMapper,
                                 final CurrentUserProvider currentUserProvider) {
-        if (requestService == null) throw new NullPointerException();
+        if (staffRequestService == null) throw new NullPointerException();
         if (requestMapper == null) throw new NullPointerException();
         if (currentUserProvider == null) throw new NullPointerException();
-        this.requestService = requestService;
+        this.staffRequestService = staffRequestService;
         this.requestMapper = requestMapper;
         this.currentUserProvider = currentUserProvider;
     }
@@ -59,7 +59,8 @@ public class StaffRequestResource {
     @GetMapping("/{id}")
     public RequestDetailsView request(@PathVariable("id") final long id) {
         final long employeeId = this.currentUserProvider.requiredEmployeeId();
-        return this.requestMapper.convertStaffViewToRequestDetailsView(this.requestService.getForStaff(employeeId, id));
+        return this.requestMapper.convertStaffViewToRequestDetailsView(
+                this.staffRequestService.getForStaff(employeeId, id));
     }
 
     @Operation(
@@ -82,6 +83,6 @@ public class StaffRequestResource {
     public RequestView decide(@PathVariable("id") final long id, @RequestBody @Valid final DecisionRequest body) {
         final long employeeId = this.currentUserProvider.requiredEmployeeId();
         return this.requestMapper.convertApplicationToRequestView(
-                this.requestService.decide(employeeId, id, body.decision(), body.reason()));
+                this.staffRequestService.decide(employeeId, id, body.decision(), body.reason()));
     }
 }
