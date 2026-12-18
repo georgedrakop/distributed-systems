@@ -48,8 +48,6 @@ public class MitosAdapter implements ProcedureReceiverPort {
 
     private final RestTemplate restTemplate;
     private final String baseUrl;
-    private final String apiKey;
-    private final String apiKeyHeader;
     private final Duration cacheTtl;
     private final Clock clock;
     private final MitosProcedureMapper mitosProcedureMapper;
@@ -63,15 +61,11 @@ public class MitosAdapter implements ProcedureReceiverPort {
 
     public MitosAdapter(RestTemplate restTemplate,
                         @Value("${MITOS_BASE_URL:https://api.digigov.grnet.gr}") String baseUrl,
-                        @Value("${MITOS_API_KEY:}") String apiKey,
-                        @Value("${MITOS_API_KEY_HEADER:X-API-Key}") String apiKeyHeader,
                         @Value("${app.mitos.cache-ttl:PT24H}") Duration cacheTtl,
                         Clock clock,
                         MitosProcedureMapper mitosProcedureMapper) {
         this.restTemplate = restTemplate;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
-        this.apiKey = apiKey;
-        this.apiKeyHeader = apiKeyHeader;
         this.cacheTtl = cacheTtl;
         this.clock = clock;
         this.mitosProcedureMapper = mitosProcedureMapper;
@@ -105,9 +99,6 @@ public class MitosAdapter implements ProcedureReceiverPort {
 
         HttpHeaders headers = new HttpHeaders();
         headers.setAccept(List.of(MediaType.APPLICATION_JSON));
-        if (apiKey != null && !apiKey.isBlank()) {
-            headers.set(apiKeyHeader, apiKey);
-        }
         HttpEntity<Void> request = new HttpEntity<>(headers);
 
         RuntimeException last = null;
