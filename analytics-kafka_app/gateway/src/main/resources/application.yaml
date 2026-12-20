@@ -1,0 +1,27 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+
+spring:
+  application:
+    name: gateway
+  main:
+    banner-mode: "off"
+  cloud:
+    loadbalancer:
+      cache:
+        enabled: false
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://127.0.0.1:8761/eureka/
+    registry-fetch-interval-seconds: 3
+    register-with-eureka: false
+
+logging:
+  level:
+    root: WARN
+    gr.hua.analytics: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level %msg%n"

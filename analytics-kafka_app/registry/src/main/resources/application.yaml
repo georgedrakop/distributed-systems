@@ -1,0 +1,27 @@
+server:
+  address: 127.0.0.1
+  port: 8761
+
+spring:
+  application:
+    name: registry
+  main:
+    banner-mode: "off"
+
+eureka:
+  instance:
+    hostname: localhost
+  client:
+    register-with-eureka: false
+    fetch-registry: false
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+  server:
+    response-cache-update-interval-ms: 3000
+
+logging:
+  level:
+    root: WARN
+    gr.hua.analytics: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level %msg%n"

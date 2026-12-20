@@ -1,0 +1,62 @@
+<main id="live" xmlns:th="http://www.thymeleaf.org" th:fragment="board">
+    <section>
+      <h2>Ενεργά API replicas</h2>
+      <p th:if="${replicas.isEmpty()}">Αναμονή εγγραφής στο Eureka.</p>
+      <div class="partitions">
+        <article th:each="replica : ${replicas}"><code th:text="${replica}"></code></article>
+      </div>
+    </section>
+    <section>
+      <h2>Κατανομή partitions</h2>
+      <p>Ομάδα <code>visitor-workers</code> · <strong th:text="${group.state}"></strong></p>
+      <div class="partitions">
+        <article th:each="owner, index : ${group.owners}">
+          <span>Partition <b th:text="${index.index}"></b></span>
+          <code th:text="${owner}"></code>
+        </article>
+      </div>
+      <table th:if="${!group.members.isEmpty()}">
+        <thead><tr><th>Ενεργός worker</th><th>Events που έχει επεξεργαστεί</th></tr></thead>
+        <tbody>
+          <tr th:each="worker : ${group.members}">
+            <td><code th:text="${worker}"></code></td>
+            <td th:text="${history.workerTotals.getOrDefault(worker, 0)}"></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Προβολές ανά visitor ID</h2>
+      <p th:if="${history.visitors.isEmpty()}">Αναμονή για την πρώτη καταμέτρηση.</p>
+      <div class="scroll" th:unless="${history.visitors.isEmpty()}">
+        <table>
+          <thead><tr><th>Visitor ID</th><th>Προβολές</th><th>Partition</th><th>Τελευταίος worker</th><th>Τελευταίο event</th></tr></thead>
+          <tbody>
+            <tr th:each="row : ${history.visitors}">
+              <td class="name" th:text="${row.visitor}"></td>
+              <td class="count" th:text="${row.total}"></td>
+              <td th:text="${row.partition}"></td>
+              <td><code th:text="${row.worker}"></code></td>
+              <td><code th:title="${row.eventId}" th:text="${#strings.substring(row.eventId, 0, 8)}"></code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section>
+      <h2>Τελευταίες παραλαβές API</h2>
+      <p th:if="${history.arrivals.isEmpty()}">Ανοίξτε τη δημόσια σελίδα για να σταλεί ένα page view.</p>
+      <div class="scroll" th:unless="${history.arrivals.isEmpty()}">
+        <table>
+          <thead><tr><th>Visitor ID</th><th>Replica</th><th>Partition</th><th>Offset</th><th>Event</th></tr></thead>
+          <tbody>
+            <tr th:each="row : ${history.arrivals}">
+              <td class="name" th:text="${row.visitor}"></td>
+              <td th:text="${row.replica}"></td><td th:text="${row.partition}"></td><td th:text="${row.offset}"></td>
+              <td><code th:title="${row.eventId}" th:text="${#strings.substring(row.eventId, 0, 8)}"></code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>

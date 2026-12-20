@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="el" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mini Analytics</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Mini Analytics</h1>
+    <span id="connection" role="status">Σύνδεση…</span>
+  </header>
+  <main th:replace="~{live :: board}"></main>
+</body>
+</html>

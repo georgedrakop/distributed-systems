@@ -1,0 +1,24 @@
+worker:
+  name: ${WORKER_NAME:worker-1}
+
+spring:
+  main:
+    banner-mode: "off"
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    streams:
+      application-id: visitor-workers
+      properties:
+        state.dir: ${java.io.tmpdir}/ds-lab/analytics/${worker.name}
+        client.id: ${worker.name}
+        num.stream.threads: 1
+        processing.guarantee: exactly_once_v2
+        replication.factor: 1
+        commit.interval.ms: 250
+
+logging:
+  level:
+    root: WARN
+    gr.hua.analytics: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level %msg%n"

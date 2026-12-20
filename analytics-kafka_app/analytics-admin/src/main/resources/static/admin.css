@@ -1,0 +1,17 @@
+* { box-sizing: border-box; }
+body { margin: 0; color: #172f29; background: #f5f8f6; font-family: "Segoe UI", sans-serif; }
+header, main { width: min(94%, 85rem); margin: auto; }
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 2rem 0 1rem; }
+h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.8rem); letter-spacing: -.05em; }
+#connection, p { color: #476058; }
+section { border-top: 2px solid #26483d; padding: .5rem 0 1.8rem; }
+h2 { font-size: 1.4rem; margin-bottom: .35rem; }
+.partitions { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .55rem; margin: 1rem 0; }
+article { background: #dfefe6; padding: .85rem; display: grid; gap: .35rem; border-radius: .35rem; }
+article code { overflow-wrap: anywhere; }
+table { width: 100%; border-collapse: collapse; text-align: left; }
+th, td { padding: .65rem .6rem; border-bottom: 1px solid #cedbd4; }
+th { color: #475f56; font-weight: 600; }
+.name { font-weight: 600; }
+.count { font-size: 1.25rem; font-weight: 700; }
+.scroll { overflow-x: auto; }
