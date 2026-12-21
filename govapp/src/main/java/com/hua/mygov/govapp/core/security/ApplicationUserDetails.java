@@ -14,6 +14,10 @@ import java.util.Collections;
 @SuppressWarnings("RedundantMethodOverride")
 public final class ApplicationUserDetails implements UserDetails {
 
+    // Το αντικείμενο αποθηκεύεται σειριοποιημένο στη συνεδρία (Spring Session JDBC):
+    // σταθερή έκδοση, ώστε οι αποθηκευμένες συνεδρίες να διαβάζονται και μετά από αλλαγές στην κλάση.
+    private static final long serialVersionUID = 1L;
+
     private final long userId;
     private final String username;
     private final String passwordHash;
