@@ -16,6 +16,8 @@ import com.hua.mygov.govapp.core.service.features.common.FileStorageService;
 import com.hua.mygov.govapp.core.service.features.report.helpers.ReportInputs;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ProblemReportCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.DocumentFile;
+import com.hua.mygov.govapp.core.service.features.admin.live.StatsChanged;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,19 +42,22 @@ public class ReportService {
     private final FileStorageService fileStorage;
     private final TransactionTemplate tx;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public ReportService(ProblemReportRepository reportRepository,
                          DepartmentRepository departmentRepository,
                          ActorLoader actors,
                          FileStorageService fileStorage,
                          PlatformTransactionManager transactionManager,
-                         Clock clock) {
+                         Clock clock,
+                         ApplicationEventPublisher events) {
         this.reportRepository = reportRepository;
         this.departmentRepository = departmentRepository;
         this.actors = actors;
         this.fileStorage = fileStorage;
         this.tx = new TransactionTemplate(transactionManager);
         this.clock = clock;
+        this.events = events;
     }
 
     // ------------------------------------------------------------------ Πολίτης
@@ -86,7 +91,9 @@ public class ReportService {
                 r.setProblemstatus(Problemstatus.SUBMITTED);
                 r.setCreatedAt(clock.instant());
                 r.setPhotoPath(storedPhoto == null ? null : storedPhoto.finalRelativePath());
-                return reportRepository.save(r);
+                ProblemReport stored = reportRepository.save(r);
+                statsChanged(stored);   // μέσα στη συναλλαγή του tx.execute
+                return stored;
             });
             if (storedPhoto != null) {
                 fileStorage.promote(storedPhoto);
@@ -162,7 +169,9 @@ public class ReportService {
             throw new ConflictException("Έχετε ήδη αναλάβει αυτή την αναφορά.");
         }
         r.setEmployee(employee);
-        return reportRepository.save(r);
+        ProblemReport saved = reportRepository.save(r);
+        statsChanged(saved);
+        return saved;
     }
 
     @Transactional
@@ -174,7 +183,9 @@ public class ReportService {
             r.setEmployee(employee);
         }
         r.setProblemstatus(Problemstatus.RESOLVED);
-        return reportRepository.save(r);
+        ProblemReport saved = reportRepository.save(r);
+        statsChanged(saved);
+        return saved;
     }
 
     /** Απόρριψη: απαιτεί αιτιολογία (BR-05) -> 400. */
@@ -189,10 +200,18 @@ public class ReportService {
         }
         r.setProblemstatus(Problemstatus.REJECTED);
         r.setRejectReason(justification);
-        return reportRepository.save(r);
+        ProblemReport saved = reportRepository.save(r);
+        statsChanged(saved);
+        return saved;
     }
 
     // ------------------------------------------------------------------ βοηθητικά
+
+    /** Γεγονός για τα στατιστικά: δημοσιεύεται μέσα στην τρέχουσα συναλλαγή. */
+    private void statsChanged(ProblemReport r) {
+        Long departmentId = r.getDepartment() == null ? null : r.getDepartment().getId();
+        events.publishEvent(new StatsChanged(departmentId, "report." + r.getProblemstatus()));
+    }
 
     private ProblemReport lockedForStaff(User employee, Long reportId) {
         ProblemReport r = reportRepository.findByIdForUpdate(reportId)

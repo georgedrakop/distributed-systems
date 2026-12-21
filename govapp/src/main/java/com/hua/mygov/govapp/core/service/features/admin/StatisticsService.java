@@ -37,7 +37,15 @@ public class StatisticsService {
     @Transactional(readOnly = true)
     public Statistics statistics(Long adminId) {
         actors.requireRole(adminId, Role.ADMIN);
+        return computeStatistics();
+    }
 
+    /**
+     * Ο ίδιος υπολογισμός χωρίς έλεγχο ρόλου, για κώδικα που τρέχει χωρίς συνδεδεμένο χρήστη
+     * ή που έχει ήδη ελέγξει ότι ο χρήστης είναι ADMIN.
+     */
+    @Transactional(readOnly = true)
+    public Statistics computeStatistics() {
         Map<Applicationstatus, Long> byStatus = new EnumMap<>(Applicationstatus.class);
         for (Applicationstatus s : Applicationstatus.values()) {
             byStatus.put(s, 0L);
