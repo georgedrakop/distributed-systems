@@ -118,4 +118,7 @@ app:
   mitos:
     cache-ttl: 24h        # επέκταση A3
   overdue:
-    cron: "0 0 * * * *"   # UC-17, κάθε ώρα
+    cron: "0 0 * * * *"   # UC-17, κάθε ώρα  live:
+    # false: τα γεγονότα StatsChanged δεν στέλνονται στον Kafka (π.χ. στα tests, όπου δεν τρέχει broker).
+    enabled: ${LIVE_ENABLED:true}
+    topic: govapp.changes
