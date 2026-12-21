@@ -1,2 +1,4 @@
 # Logs από τοπικές εκτελέσεις (π.χ. govapp/run.log): ποτέ στο git
 *.log
+.idea/
+*.iml
