@@ -38,6 +38,7 @@
     <nav class="tabs tabs--anchors" aria-label="Ενότητες διαχείρισης">
         <a href="#overview">Επισκόπηση</a>
         <a href="#traffic">Κίνηση</a>
+        <a href="#worker">Worker</a>
         <a href="#types">Υπηρεσίες</a>
         <a href="#departments">Τμήματα</a>
         <a href="#staff">Λογαριασμοί</a>
@@ -127,6 +128,85 @@
                 <dt><span class="status status--REJECTED">Απορρίφθηκε</span></dt><dd>11</dd>
             </div>
         </dl>
+    </section>
+
+    <!-- ===================== Stats-worker (govapp.stats του Kafka) =====================
+         Τα νούμερα τα γεγονότα του govapp.changes, όπως τα μέτρησε ο stats-worker (άλλη διεργασία, δική του βάση).
+         Τα γεμίζει το admin-live.js· η σύγκριση με την Επισκόπηση δείχνει την eventual consistency. -->
+    <section id="worker" class="section">
+        <h2>Στατιστικά από τον stats-worker</h2>
+        <p class="section__lead">Ο worker διαβάζει τα γεγονότα του Kafka και κρατά δική του εικόνα. Μετά από μια αλλαγή
+            τα νούμερα του συμφωνούν με την Επισκόπηση σε λίγα δευτερόλεπτα.</p>
+        <p class="worker-sync" data-live="worker.sync" data-state="waiting">
+            <span class="worker-sync__badge" data-live="worker.agree">Αναμονή για τον worker…</span>
+            <span class="worker-sync__ago" data-live="worker.ago"></span>
+        </p>
+        <dl class="figures">
+            <div class="figures__item">
+                <dt>Σε εκκρεμότητα</dt>
+                <dd data-live="worker.apps.PENDING">–</dd>
+            </div>
+            <div class="figures__item">
+                <dt>Εγκρίθηκαν</dt>
+                <dd data-live="worker.apps.APPROVED">–</dd>
+            </div>
+            <div class="figures__item">
+                <dt>Απορρίφθηκαν</dt>
+                <dd data-live="worker.apps.REJECTED">–</dd>
+            </div>
+            <div class="figures__item">
+                <dt>Εκπρόθεσμα</dt>
+                <dd class="figures__alert" data-live="worker.overdueTotal">–</dd>
+            </div>
+            <div class="figures__item">
+                <dt>Μέσος χρόνος απόφασης</dt>
+                <dd data-live="worker.averageDecisionHours">–</dd>
+            </div>
+        </dl>
+
+        <div class="traffic-grid">
+            <div>
+                <h3 class="subhead">Ανά τμήμα</h3>
+                <div class="table-wrap">
+                    <table>
+                        <caption class="visually-hidden">Αιτήματα ανά τμήμα, όπως τα μετρά ο stats-worker</caption>
+                        <thead>
+                        <tr>
+                            <th scope="col">Τμήμα</th>
+                            <th scope="col" class="count">Εκκρεμή</th>
+                            <th scope="col" class="count">Εγκρίθηκαν</th>
+                            <th scope="col" class="count">Απορρίφθηκαν</th>
+                            <th scope="col" class="count">Εκπρόθεσμα</th>
+                        </tr>
+                        </thead>
+                        <tbody data-live="worker.departments">
+                        <tr class="traffic-empty">
+                            <td colspan="5">Αναμονή για δεδομένα…</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div>
+                <h3 class="subhead">Επεξεργασία γεγονότων</h3>
+                <dl class="worker-facts">
+                    <dt>Worker</dt>
+                    <dd data-live="worker.name">–</dd>
+                    <dt>Γεγονότα που εφαρμόστηκαν</dt>
+                    <dd data-live="worker.processedEvents">–</dd>
+                    <dt>Διπλές παραδόσεις που αγνοήθηκαν</dt>
+                    <dd data-live="worker.duplicatesIgnored">–</dd>
+                    <dt>Τελευταίο γεγονός</dt>
+                    <dd data-live="worker.lastEventType">–</dd>
+                    <dt>Correlation ID</dt>
+                    <dd class="worker-facts__code" data-live="worker.lastCorrelationId">–</dd>
+                </dl>
+                <form method="post" th:action="@{/admin/live/resync}" class="worker-resync">
+                    <button type="submit" class="button button--quiet">Συγχρονισμός worker</button>
+                    <p class="hint">Στέλνει την εικόνα της βάσης στον worker, π.χ. για αιτήματα πριν από την πρώτη του εκκίνηση.</p>
+                </form>
+            </div>
+        </div>
     </section>
 
     <!-- ===================== Κίνηση (analytics.counts του Kafka) =====================

@@ -12,7 +12,7 @@ import com.hua.mygov.govapp.core.service.features.request.helpers.ApplicationDoc
 import com.hua.mygov.govapp.core.service.features.request.helpers.ApplicationRules;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.CitizenApplicationView;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.DocumentFile;
-import com.hua.mygov.govapp.core.service.features.admin.live.StatsChanged;
+import com.hua.mygov.govapp.core.events.BusinessEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -120,16 +120,17 @@ public class RequestService {
     @Transactional
     public int markOverdueApplications() {
         Instant now = clock.instant();
-        List<Long> expired = applicationRepository.findByStatusAndOverdueFalse(Applicationstatus.PENDING).stream()
+        List<Application> expired = applicationRepository.findByStatusAndOverdueFalse(Applicationstatus.PENDING).stream()
                 .filter(app -> now.isAfter(app.getSubmittedAt()
                         .plus(Duration.ofDays(app.getApplicationtype().getDeadlineDays()))))
-                .map(Application::getId)
                 .toList();
         // Bulk UPDATE μόνο της στήλης overdue, με επανέλεγχο status = PENDING μέσα στη βάση (όχι dirty checking)
-        int marked = expired.isEmpty() ? 0 : applicationRepository.markOverdue(expired);
+        int marked = expired.isEmpty() ? 0
+                : applicationRepository.markOverdue(expired.stream().map(Application::getId).toList());
         if (marked > 0) {
-            // Αφορά πολλά τμήματα μαζί, γι' αυτό χωρίς departmentId.
-            events.publishEvent(new StatsChanged(null, "application.overdue"));
+            // Ένα γεγονός ανά αίτημα. Αν κάποιο αποφασίστηκε στο μεταξύ (δεν σημειώθηκε), ο consumer
+            // αγνοεί το γεγονός του, γιατί σημειώνει εκπρόθεσμα μόνο όσα βλέπει ακόμα PENDING.
+            expired.forEach(app -> events.publishEvent(BusinessEvent.applicationOverdue(app, now)));
         }
         return marked;
     }

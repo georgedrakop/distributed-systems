@@ -28,11 +28,12 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
  * <pre>
  * {"type":"stats",   "data":{...Statistics...}}
  * {"type":"traffic", "data":{...TrafficTotals.Traffic...}}
+ * {"type":"workerStats", "data":{...WorkerStats.Snapshot...}}
  * </pre>
  * και ο browser μπορεί να στείλει {@code {"type":"refresh"}} για να πάρει αμέσως τρέχουσα εικόνα.
  * <ul>
  *   <li>Μόλις συνδεθεί ένας admin: πλήρης εικόνα (στατιστικά από τη βάση + κίνηση).</li>
- *   <li>{@link #statsChanged()} / {@link #trafficChanged()}: νέα εικόνα σε όλους τους συνδεδεμένους.
+ *   <li>{@link #statsChanged()} / {@link #trafficChanged()} / {@link #workerStatsChanged()}: νέα εικόνα σε όλους.
  *       Πολλές κλήσεις μαζί συγχωνεύονται σε μία αποστολή (και ένα ερώτημα στη βάση).</li>
  *   <li>Κάθε {@code app.live.db-refresh} (60 s): στατιστικά από τη βάση, ως δίχτυ ασφαλείας.</li>
  * </ul>
@@ -48,6 +49,7 @@ public class AdminLiveSocket extends TextWebSocketHandler {
 
     private final StatisticsService statistics;
     private final TrafficTotals traffic;
+    private final WorkerStats workerStats;
     private final ObjectMapper json;
 
     /** Οι ανοιχτές συνδέσεις: id σύνδεσης → session που δέχεται αποστολές από πολλά threads με ασφάλεια. */
@@ -60,10 +62,13 @@ public class AdminLiveSocket extends TextWebSocketHandler {
     });
     private final AtomicBoolean statsQueued = new AtomicBoolean();
     private final AtomicBoolean trafficQueued = new AtomicBoolean();
+    private final AtomicBoolean workerStatsQueued = new AtomicBoolean();
 
-    public AdminLiveSocket(StatisticsService statistics, TrafficTotals traffic, ObjectMapper json) {
+    public AdminLiveSocket(StatisticsService statistics, TrafficTotals traffic, WorkerStats workerStats,
+                           ObjectMapper json) {
         this.statistics = statistics;
         this.traffic = traffic;
+        this.workerStats = workerStats;
         this.json = json;
     }
 
@@ -129,6 +134,17 @@ public class AdminLiveSocket extends TextWebSocketHandler {
         });
     }
 
+    /** Στέλνει τα τελευταία στατιστικά του stats-worker σε όλους τους συνδεδεμένους admins. */
+    public void workerStatsChanged() {
+        if (sessions.isEmpty() || !workerStatsQueued.compareAndSet(false, true)) {
+            return;
+        }
+        sender.execute(() -> {
+            workerStatsQueued.set(false);
+            broadcast("workerStats", workerStats.snapshot());
+        });
+    }
+
     /** Δίχτυ ασφαλείας: στατιστικά απευθείας από τη βάση, ακόμα κι αν χαθεί κάποιο γεγονός. */
     @Scheduled(fixedDelayString = "${app.live.db-refresh:60s}", initialDelayString = "${app.live.db-refresh:60s}")
     public void refreshFromDatabase() {
@@ -139,6 +155,10 @@ public class AdminLiveSocket extends TextWebSocketHandler {
         try {
             send(session, message("stats", statistics.computeStatistics()));
             send(session, message("traffic", traffic.snapshot()));
+            WorkerStats.Snapshot fromWorker = workerStats.snapshot();
+            if (fromWorker != null) {
+                send(session, message("workerStats", fromWorker));
+            }
         } catch (RuntimeException e) {
             LOG.warn("Αποτυχία αρχικής εικόνας για τον admin: {}", e.getMessage());
         }

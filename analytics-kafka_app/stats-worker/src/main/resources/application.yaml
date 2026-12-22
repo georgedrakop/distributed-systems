@@ -1,0 +1,69 @@
+worker:
+  # Όνομα της διεργασίας στα logs και στα στατιστικά. Δεύτερο instance: WORKER_NAME=stats-worker-2.
+  name: ${WORKER_NAME:stats-worker-1}
+  # Σταθερό consumer group: τα instances μοιράζονται τα partitions (κάθε γεγονός σε ΕΝΑΝ worker).
+  group: stats-worker
+  # Για το demo αστοχιών: αναμονή ανάμεσα στο commit της βάσης και στο ack του Kafka.
+  ack-delay: ${WORKER_ACK_DELAY:0s}
+  # Για το demo αστοχιών: πόσες φορές να αποτύχει σκόπιμα κάθε μήνυμα πριν πετύχει.
+  simulate-failures: ${WORKER_SIMULATE_FAILURES:0}
+  # true: ξαναστέλνει στο govapp.changes τα μηνύματα του DLT που απέτυχαν για προσωρινό λόγο.
+  replay-dlt: ${WORKER_REPLAY_DLT:false}
+  retry:
+    max-retries: 3
+    initial-interval: 1s
+  topics:
+    changes: govapp.changes
+    stats: govapp.stats
+
+spring:
+  application:
+    name: stats-worker
+  main:
+    banner-mode: "off"
+  # Η ίδια βάση με το govapp (ίδιο .env), αλλά δικό του schema: stats.*
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=${DB_SSLMODE:require}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 2
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:stats-schema.sql
+      encoding: UTF-8
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    consumer:
+      group-id: stats-worker
+      # Ένα νέο group ξεκινά από το πιο παλιό μήνυμα που κρατά ο Kafka (7 ημέρες).
+      auto-offset-reset: earliest
+      # Το offset γράφεται μόνο με ρητό ack, μετά το commit της βάσης (at-least-once).
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        # Ένας worker που «σκοτώθηκε» βγαίνει από το group σε 10 s και τα partitions του πάνε στους άλλους.
+        session.timeout.ms: 10000
+        heartbeat.interval.ms: 3000
+        max.poll.records: 50
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+        max.block.ms: 5000
+    listener:
+      ack-mode: manual_immediate
+      concurrency: 1
+    admin:
+      modify-topic-configs: true
+
+logging:
+  level:
+    root: WARN
+    com.hua.mygov.statsworker: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{correlationId:-}] %msg%n"

@@ -8,23 +8,36 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
 
 /**
- * Το topic {@code govapp.changes}. Ο broker του analytics-kafka_app έχει {@code auto.create.topics.enable=false},
- * οπότε το δηλώνουμε εδώ και το δημιουργεί το Spring στην εκκίνηση, αν δεν υπάρχει.
+ * Τα topics που χρησιμοποιεί το govapp. Ο broker του analytics-kafka_app έχει {@code auto.create.topics.enable=false},
+ * οπότε τα δηλώνουμε εδώ και το Spring τα δημιουργεί στην εκκίνηση, αν δεν υπάρχουν. Ο stats-worker δηλώνει τα ίδια
+ * με τις ίδιες ρυθμίσεις, ώστε να μη μετράει ποιος ξεκινά πρώτος.
  * <ul>
- *   <li>3 partitions, με κλειδί το τμήμα: τα γεγονότα ενός τμήματος μένουν με τη σειρά τους.</li>
- *   <li>Διάρκεια ζωής 1 ημέρα: τα μηνύματα είναι μόνο ειδοποιήσεις «άλλαξε κάτι»· τα δεδομένα είναι στη βάση.</li>
+ *   <li>{@code govapp.changes}: τα επιχειρηματικά γεγονότα. 3 partitions με κλειδί το τμήμα (τα γεγονότα ενός τμήματος
+ *       μένουν με τη σειρά τους). Διάρκεια ζωής 7 ημέρες: τόσο πίσω μπορεί να ξαναδιαβάσει ένας consumer.</li>
+ *   <li>{@code govapp.stats}: τα στατιστικά του stats-worker. 1 partition, compact: κρατά το τελευταίο μήνυμα.</li>
  * </ul>
  */
 @Configuration
 @ConditionalOnProperty(name = "app.live.enabled", havingValue = "true", matchIfMissing = true)
 public class KafkaTopicsConfig {
 
+    static final long SEVEN_DAYS_MS = 7L * 24 * 60 * 60 * 1000;
+
     @Bean
     NewTopic govappChanges(@Value("${app.live.topic}") String topic) {
         return TopicBuilder.name(topic)
                 .partitions(3)
                 .replicas(1)
-                .config("retention.ms", String.valueOf(24 * 60 * 60 * 1000L))
+                .config("retention.ms", String.valueOf(SEVEN_DAYS_MS))
+                .build();
+    }
+
+    @Bean
+    NewTopic govappStats(@Value("${app.live.stats-topic:govapp.stats}") String topic) {
+        return TopicBuilder.name(topic)
+                .partitions(1)
+                .replicas(1)
+                .compact()
                 .build();
     }
 }

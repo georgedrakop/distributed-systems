@@ -18,6 +18,7 @@
         <module>gateway</module>
         <module>analytics-api</module>
         <module>analytics-worker</module>
+        <module>stats-worker</module>
         <module>registry</module>
         <module>analytics-admin</module>
     </modules>
