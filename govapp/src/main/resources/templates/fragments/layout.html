@@ -99,6 +99,10 @@
     <div class="site-footer__inner">
         MyCityGov, εργασία για το μάθημα Κατανεμημένα Συστήματα, Χαροκόπειο Πανεπιστήμιο.
     </div>
+    <!-- Καταγραφή προβολής σελίδας (analytics-kafka_app). Τα /analytics.js και POST /events τα σερβίρει
+         το gateway (8080) από το analytics-api. Αν το govapp ανοιχτεί απευθείας στο 8090, το script
+         δεν βρίσκεται (404) και η σελίδα δουλεύει κανονικά. -->
+    <script async th:src="@{/analytics.js}"></script>
 </footer>
 
 </body>

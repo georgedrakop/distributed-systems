@@ -15,10 +15,12 @@ spring:
       # Όριο αναμονής για locks (SELECT ... FOR UPDATE): μετά από 3 s η βάση δίνει SQLSTATE 55P03 και ο χρήστης
       # βλέπει 409 «δοκιμάστε ξανά», αντί να κρατιούνται thread και σύνδεση μέχρι να γεμίσει το pool.
       connection-init-sql: "SET lock_timeout = '3s'"
+      # Κάθε instance κρατά έως 5 συνδέσεις, ώστε πολλά instances να χωρούν στο όριο συνδέσεων της βάσης.
+      maximum-pool-size: 5
 
   jpa:
     hibernate:
-      ddl-auto: update # όχι create-drop: τα δεδομένα μένουν μετά από restart/redeploy (Durability)
+      ddl-auto: update # create-drop
     open-in-view: false
     # Το schema.sql (sequence πρωτοκόλλου + exclusion constraint ραντεβού) τρέχει ΜΕΤΑ τη δημιουργία πινάκων
     defer-datasource-initialization: true
@@ -30,7 +32,31 @@ spring:
       mode: always
       separator: "@@"
 
+  # Οι συνεδρίες (login) αποθηκεύονται στην PostgreSQL, ώστε να ισχύουν σε όλα τα instances του govapp.
+  # Οι πίνακες SPRING_SESSION δημιουργούνται στην εκκίνηση αν δεν υπάρχουν.
+  session:
+    jdbc:
+      initialize-schema: always
+
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        # Αν ο Kafka δεν απαντά, η αποστολή αποτυγχάνει μέσα σε 2 s αντί να περιμένει 60 s.
+        max.block.ms: 2000
+        request.timeout.ms: 5000
+        delivery.timeout.ms: 10000
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
 server:
+  # Κάθε instance σε δική του θύρα (SERVER_PORT). Οι χρήστες μπαίνουν από το gateway στο 8080.
+  port: ${SERVER_PORT:8090}
+  # Το gateway στέλνει X-Forwarded-*: τα redirect (π.χ. /login) δείχνουν στο gateway και όχι στο instance.
+  forward-headers-strategy: framework
   # Α5: όταν ένα upload ξεπερνά τα όρια, ο Tomcat «καταπίνει» το υπόλοιπο σώμα μέχρι αυτό το μέγεθος
   # ώστε ο browser να δει το redirect με το μήνυμα. Με το προεπιλεγμένο 2MB έκλεινε τη σύνδεση (σελίδα σφάλματος δικτύου).
   tomcat:
@@ -55,6 +81,22 @@ management:
           include: readinessState,db
           show-components: always   # μόνο ονόματα και UP/DOWN, χωρίς λεπτομέρειες σύνδεσης
 
+# Εγγραφή στο Eureka (registry του analytics-kafka_app), ώστε το gateway να βρίσκει κάθε instance.
+eureka:
+  client:
+    enabled: ${EUREKA_ENABLED:true}
+    service-url:
+      defaultZone: ${EUREKA_URL:http://127.0.0.1:8761/eureka/}
+    fetch-registry: false
+  instance:
+    prefer-ip-address: true
+    ip-address: 127.0.0.1
+    instance-id: ${spring.application.name}:${server.port}
+    # Heartbeat κάθε 5 s· αν σταματήσουν για 15 s, το Eureka αφαιρεί το instance.
+    lease-renewal-interval-in-seconds: 5
+    lease-expiration-duration-in-seconds: 15
+    health-check-url-path: /actuator/health
+
 springdoc:
   api-docs:
     path: /v3/api-docs
@@ -76,4 +118,7 @@ app:
   mitos:
     cache-ttl: 24h        # επέκταση A3
   overdue:
-    cron: "0 0 * * * *"   # UC-17, κάθε ώρα
+    cron: "0 0 * * * *"   # UC-17, κάθε ώρα  live:
+    # false: τα γεγονότα StatsChanged δεν στέλνονται στον Kafka (π.χ. στα tests, όπου δεν τρέχει broker).
+    enabled: ${LIVE_ENABLED:true}
+    topic: govapp.changes

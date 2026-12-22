@@ -8,6 +8,7 @@ import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.ForbiddenException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
+import com.hua.mygov.govapp.core.service.features.admin.live.StatsChanged;
 import com.hua.mygov.govapp.core.service.features.catalog.CatalogService;
 import com.hua.mygov.govapp.core.service.features.common.ActorLoader;
 import com.hua.mygov.govapp.core.service.features.common.FileStorageService;
@@ -30,6 +31,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -60,6 +62,8 @@ class RequestServiceTest {
     CatalogService catalog = mock(CatalogService.class);
     ProtocolNumberGenerator protocols = mock(ProtocolNumberGenerator.class);
     PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
+    /** Τα γεγονότα StatsChanged που δημοσιεύτηκαν. */
+    List<Object> publishedEvents = new ArrayList<>();
     Clock clock = Clock.fixed(Instant.parse("2026-12-07T10:00:00Z"), ZoneId.of("Europe/Athens"));
 
     FileStorageService storage;
@@ -79,9 +83,10 @@ class RequestServiceTest {
     void setUp() {
         storage = new FileStorageService(tempDir.toString());
         ActorLoader actors = new ActorLoader(users);
-        StatusHistoryRecorder historyRecorder = new StatusHistoryRecorder(history);
+        StatusHistoryRecorder historyRecorder = new StatusHistoryRecorder(history, publishedEvents::add);
         RequestDocumentValidator documentValidator = new RequestDocumentValidator(catalog, storage);
-        service = new RequestService(applications, documents, comments, history, actors, storage, clock);
+        service = new RequestService(applications, documents, comments, history, actors, storage, clock,
+                publishedEvents::add);
         submissionService = new RequestSubmissionService(applications, documents, actors, catalog, protocols, storage,
                 documentValidator, historyRecorder, txManager, clock);
         staffService = new StaffRequestService(applications, documents, comments, history, users, actors,
@@ -227,6 +232,7 @@ class RequestServiceTest {
                 .isInstanceOf(BusinessRuleException.class);
         assertThat(app.getStatus()).isEqualTo(Applicationstatus.PENDING);
         verify(history, never()).save(any());
+        assertThat(publishedEvents).isEmpty();   // καμία αλλαγή, κανένα γεγονός
     }
 
     @Test
@@ -257,6 +263,8 @@ class RequestServiceTest {
         assertThat(app.getStatus()).isEqualTo(Applicationstatus.APPROVED);
         assertThat(app.getDecidedAt()).isEqualTo(clock.instant());
         verify(history).save(any(StatusHistory.class));
+        // το γεγονός φέρει το τμήμα του τύπου αιτήματος και τη νέα κατάσταση
+        assertThat(publishedEvents).containsExactly(new StatsChanged(dep1.getId(), "application.APPROVED"));
     }
 
     @Test
@@ -307,6 +315,7 @@ class RequestServiceTest {
         // μόνο το εκπρόθεσμο πηγαίνει στο bulk UPDATE· τα entities δεν αλλάζουν (όχι dirty checking, Π2)
         verify(applications).markOverdue(List.of(1L));
         assertThat(late.isOverdue()).isFalse();
+        assertThat(publishedEvents).containsExactly(new StatsChanged(null, "application.overdue"));
     }
 
     @Test
@@ -317,6 +326,7 @@ class RequestServiceTest {
 
         assertThat(service.markOverdueApplications()).isZero();
         verify(applications, never()).markOverdue(any());
+        assertThat(publishedEvents).isEmpty();
     }
 
     // ------------------------------------------------------------------ βοηθητικά

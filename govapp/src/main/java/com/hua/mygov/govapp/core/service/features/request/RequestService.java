@@ -12,6 +12,8 @@ import com.hua.mygov.govapp.core.service.features.request.helpers.ApplicationDoc
 import com.hua.mygov.govapp.core.service.features.request.helpers.ApplicationRules;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.CitizenApplicationView;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.DocumentFile;
+import com.hua.mygov.govapp.core.service.features.admin.live.StatsChanged;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +38,7 @@ public class RequestService {
     private final ActorLoader actors;
     private final FileStorageService fileStorage;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     public RequestService(ApplicationRepository applicationRepository,
                           DocumentRepository documentRepository,
@@ -43,7 +46,8 @@ public class RequestService {
                           StatusHistoryRepository historyRepository,
                           ActorLoader actors,
                           FileStorageService fileStorage,
-                          Clock clock) {
+                          Clock clock,
+                          ApplicationEventPublisher events) {
         this.applicationRepository = applicationRepository;
         this.documentRepository = documentRepository;
         this.commentRepository = commentRepository;
@@ -51,6 +55,7 @@ public class RequestService {
         this.actors = actors;
         this.fileStorage = fileStorage;
         this.clock = clock;
+        this.events = events;
     }
 
     // ================================================================== Πολίτης
@@ -121,6 +126,11 @@ public class RequestService {
                 .map(Application::getId)
                 .toList();
         // Bulk UPDATE μόνο της στήλης overdue, με επανέλεγχο status = PENDING μέσα στη βάση (όχι dirty checking)
-        return expired.isEmpty() ? 0 : applicationRepository.markOverdue(expired);
+        int marked = expired.isEmpty() ? 0 : applicationRepository.markOverdue(expired);
+        if (marked > 0) {
+            // Αφορά πολλά τμήματα μαζί, γι' αυτό χωρίς departmentId.
+            events.publishEvent(new StatsChanged(null, "application.overdue"));
+        }
+        return marked;
     }
 }
