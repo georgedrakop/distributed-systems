@@ -36,8 +36,21 @@ RUN useradd --system --uid 10001 --home-dir /app app \
  && chown -R app /app
 # Η μνήμη ορίζεται ανά υπηρεσία στο compose (JAVA_OPTS)
 ENV JAVA_OPTS=""
+# Εκκίνηση: κάθε container (και κάθε αντίγραφο με --scale) δηλώνεται στο Eureka με τη ΔΙΚΗ του IP και δικό του id,
+# αλλιώς τα αντίγραφα θα φαίνονταν ως ένα. Το ίδιο για το όνομα των workers. Όπου το compose δίνει τιμή, κρατιέται.
+COPY --chmod=755 <<'EOF' /app/start.sh
+#!/bin/sh
+ip="$(hostname -i 2>/dev/null | cut -d' ' -f1)"
+[ -n "$ip" ] || ip="$(awk -v h="$HOSTNAME" '$2 == h { print $1; exit }' /etc/hosts)"
+export EUREKA_INSTANCE_IPADDRESS="${EUREKA_INSTANCE_IPADDRESS:-$ip}"
+export EUREKA_INSTANCE_INSTANCEID="${EUREKA_INSTANCE_INSTANCEID:-$HOSTNAME}"
+export WORKER_NAME="${WORKER_NAME:-$HOSTNAME}"
+exec java $JAVA_OPTS -jar /app/app.jar
+EOF
+# Αν το Dockerfile βγήκε από το git με τέλη γραμμής Windows (CRLF), το script δεν θα έτρεχε
+RUN sed -i 's/\r$//' /app/start.sh
 USER app
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
+ENTRYPOINT ["/app/start.sh"]
 
 # ---------------------------------------------------------------- εικόνα: govapp
 FROM runtime AS govapp

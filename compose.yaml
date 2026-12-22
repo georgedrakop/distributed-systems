@@ -1,8 +1,10 @@
 # MyCityGov: όλο το σύστημα με μία εντολή.
 #
-#   docker compose up -d --build                    # Kafka, registry, gateway, analytics, govapp, stats-worker
-#   docker compose --profile scale up -d --build    # + δεύτερο govapp και δεύτερος stats-worker (scale-out demo)
-#   docker compose down                             # σταματά (τα δεδομένα του Kafka μένουν στο volume)
+#   docker compose up -d --build                                   # Kafka, registry, gateway, analytics, govapp, stats-worker
+#   docker compose up -d --scale govapp=3 --scale stats-worker=2   # scale-out: 3 govapp, 2 stats-workers (χωρίς --build)
+#   $env:CHANGES_PARTITIONS="6"; docker compose run --rm kafka-init # περισσότερα partitions (μόνο αύξηση), βλ. kafka-init
+#   docker compose up -d --scale govapp=1 --scale stats-worker=1   # πίσω στο ένα
+#   docker compose down                                            # σταματά (τα δεδομένα του Kafka μένουν στο volume)
 #
 # Είσοδος: http://localhost:8080 (gateway -> govapp). Eureka: http://localhost:8761. Analytics admin: http://localhost:8081
 #
@@ -10,8 +12,8 @@
 # AbstractAPI, ADMIN_PASSWORD...) διαβάζονται από το govapp/.env, που ΔΕΝ μπαίνει στο git ούτε στις εικόνες.
 # Μην τρέχετε ταυτόχρονα και το analytics-kafka_app/compose.yaml: πιάνουν την ίδια θύρα 9092.
 #
-# Logs: docker compose logs -f govapp (κονσόλα). Όταν το govapp γράφει και σε αρχείο (logs/govapp.log, Α6),
-# το αρχείο βγαίνει στον φάκελο ./logs/<υπηρεσία> του υπολογιστή και μένει μετά το down (*.log εκτός git).
+# Logs: docker compose logs -f govapp (κονσόλα, με πρόθεμα ποιο αντίγραφο απάντησε). Το govapp γράφει και σε αρχείο,
+# ένα ανά αντίγραφο: ./logs/govapp/govapp-<container>.log στον υπολογιστή, μένει μετά το down (*.log εκτός git).
 
 name: mycitygov
 
@@ -62,6 +64,45 @@ services:
       timeout: 10s
       retries: 12
 
+  # Δημιουργεί τα topics ΠΡΙΝ ξεκινήσουν οι εφαρμογές, με ρυθμιζόμενο αριθμό partitions. Τα partitions ορίζουν
+  # πόσοι workers δουλεύουν παράλληλα (σε ένα consumer group, ένας worker ανά partition· οι παραπάνω περιμένουν).
+  #   CHANGES_PARTITIONS   (προεπιλογή και ελάχιστο 3): govapp.changes και DLT -> μέγιστο χρήσιμο --scale stats-worker
+  #   ANALYTICS_PARTITIONS (προεπιλογή και ελάχιστο 6): analytics.events/counts -> μέγιστο --scale analytics-worker
+  #   (τα ελάχιστα τα ορίζει ο κώδικας: govapp/stats-worker δηλώνουν 3, analytics-api 6, και ο Kafka τα ανεβάζει εκεί)
+  # Τα partitions του analytics αλλάζουν ΜΟΝΟ σε καθαρή αρχή (down -v): το Kafka Streams κρατά state ανά partition.
+  # Ο Kafka επιτρέπει μόνο ΑΥΞΗΣΗ partitions: εδώ γίνεται αυτόματα όταν ο αριθμός μεγαλώσει. Για μείωση: down -v.
+  # Ξανατρέχει με: docker compose run --rm kafka-init
+  kafka-init:
+    image: apache/kafka:3.9.1
+    restart: "no"
+    environment:
+      CHANGES_PARTITIONS: ${CHANGES_PARTITIONS:-3}
+      ANALYTICS_PARTITIONS: ${ANALYTICS_PARTITIONS:-6}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        T=/opt/kafka/bin/kafka-topics.sh
+        B=kafka:29092
+        ensure() {
+          name=$$1; n=$$2; shift 2
+          $$T --bootstrap-server $$B --create --if-not-exists --topic $$name --partitions $$n --replication-factor 1 "$$@"
+          cur=$$($$T --bootstrap-server $$B --describe --topic $$name | sed -n 's/.*PartitionCount: *\([0-9]*\).*/\1/p' | head -1)
+          if [ "$$cur" -lt "$$n" ]; then
+            $$T --bootstrap-server $$B --alter --topic $$name --partitions $$n
+            echo "$$name: $$cur -> $$n partitions"
+          else
+            echo "$$name: $$cur partitions"
+          fi
+        }
+        ensure analytics.events "$$ANALYTICS_PARTITIONS"
+        ensure analytics.counts "$$ANALYTICS_PARTITIONS" --config retention.ms=-1
+        ensure govapp.changes "$$CHANGES_PARTITIONS" --config retention.ms=604800000
+        # Το DLT χρειάζεται τουλάχιστον όσα partitions έχει το αρχικό (το μήνυμα πάει στο ίδιο partition)
+        ensure govapp.changes.DLT "$$CHANGES_PARTITIONS" --config retention.ms=2592000000
+    depends_on:
+      kafka: { condition: service_healthy }
+
   # ------------------------------------------------------------------ service discovery και είσοδος
   registry:
     <<: *java
@@ -98,35 +139,25 @@ services:
     environment:
       <<: [*java-env, *eureka-client]
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      EUREKA_INSTANCE_IPADDRESS: analytics-api   # ώστε το gateway να το βρίσκει με το όνομα του container
     depends_on:
       kafka: { condition: service_healthy }
       registry: { condition: service_started }
 
-  analytics-worker-1:
+  # Kafka Streams: κάθε αντίγραφο παίρνει μέρος των partitions του analytics.events (έως ANALYTICS_PARTITIONS).
+  # docker compose up -d --scale analytics-worker=4. Όνομα κάθε worker: το id του container.
+  analytics-worker:
     <<: *java
     build:
       <<: *module-build
       args: { MODULE: analytics-worker }
     image: mycitygov/analytics-worker
+    deploy:
+      replicas: 2
     environment:
       <<: *java-env
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      WORKER_NAME: worker-1
     depends_on:
-      kafka: { condition: service_healthy }
-      analytics-api: { condition: service_started }   # το API δημιουργεί τα topics του analytics
-
-  analytics-worker-2:
-    <<: *java
-    image: mycitygov/analytics-worker
-    pull_policy: never          # τοπική εικόνα, χτίζεται από την προηγούμενη υπηρεσία
-    environment:
-      <<: *java-env
-      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      WORKER_NAME: worker-2
-    depends_on:
-      analytics-worker-1: { condition: service_started }   # χρησιμοποιεί την ίδια εικόνα
+      kafka-init: { condition: service_completed_successfully }   # τα topics υπάρχουν ήδη
 
   analytics-admin:
     <<: *java
@@ -140,7 +171,7 @@ services:
       <<: [*java-env, *eureka-client]
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     depends_on:
-      kafka: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
       registry: { condition: service_started }
 
   # ------------------------------------------------------------------ MyCityGov
@@ -154,22 +185,26 @@ services:
     env_file:
       - path: ./govapp/.env       # DB_*, JWT_SECRET, GOOGLE_*, ABSTRACT_EMAIL_API_KEY, ADMIN_PASSWORD, INTEGRATION_*
         required: true
+    # Απευθείας, χωρίς gateway (για έλεγχο). Με --scale κάθε αντίγραφο παίρνει μία θύρα από το εύρος:
+    # docker compose ps δείχνει ποια. Οι χρήστες μπαίνουν πάντα από το gateway (8080).
     ports:
-      - "127.0.0.1:8090:8090"     # απευθείας, χωρίς gateway (για έλεγχο)
-    environment: &govapp-env
+      - "127.0.0.1:8090-8099:8090"
+    environment:
       JAVA_OPTS: "-Xmx512m"
       SERVER_PORT: "8090"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       LIVE_ENABLED: "true"
       EUREKA_ENABLED: "true"
       EUREKA_URL: http://registry:8761/eureka/
-      EUREKA_INSTANCE_IPADDRESS: govapp
       FILE_STORAGE_DIR: /app/uploads
+      # Ένα αρχείο log ανά αντίγραφο ($${HOSTNAME} = το id του container, το λύνει το Spring)
+      LOGGING_FILE_NAME: logs/govapp-$${HOSTNAME}.log
+    # Όλα τα αντίγραφα μοιράζονται: τη βάση (και τις συνεδρίες, Spring Session JDBC), τα uploads, τον Kafka.
     volumes:
-      - uploads:/app/uploads      # κοινό για όλα τα instances του govapp (βλ. govapp-2)
-      - ./logs/govapp:/app/logs   # τα logs σε αρχείο, ορατά από τον υπολογιστή
+      - uploads:/app/uploads
+      - ./logs/govapp:/app/logs
     depends_on:
-      kafka: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
       registry: { condition: service_started }
 
   stats-worker:
@@ -181,52 +216,16 @@ services:
     env_file:
       - path: ./govapp/.env       # ίδια βάση με το govapp (δικό του schema: stats.*)
         required: true
-    environment: &stats-env
+    # Με --scale stats-worker=2 τα αντίγραφα μοιράζονται τα partitions (ίδιο consumer group).
+    # Όνομα κάθε worker: το id του container (φαίνεται στα logs και στη σελίδα του admin).
+    environment:
       JAVA_OPTS: "-Xmx256m"
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      WORKER_NAME: stats-worker-1
-      # Για τα demo αστοχιών (README): π.χ. WORKER_ACK_DELAY=10s docker compose up -d stats-worker
+      # Για τα demo αστοχιών: π.χ. $$env:WORKER_ACK_DELAY="10s"; docker compose up -d stats-worker
       WORKER_ACK_DELAY: ${WORKER_ACK_DELAY:-0s}
       WORKER_SIMULATE_FAILURES: ${WORKER_SIMULATE_FAILURES:-0}
-    volumes:
-      - ./logs/stats-worker:/app/logs
     depends_on:
-      kafka: { condition: service_healthy }
-
-  # ------------------------------------------------------------------ scale-out demo: --profile scale
-  govapp-2:
-    <<: *java
-    profiles: [scale]
-    image: mycitygov/govapp
-    pull_policy: never          # τοπική εικόνα, χτίζεται από την προηγούμενη υπηρεσία
-    env_file:
-      - path: ./govapp/.env
-        required: true
-    environment:
-      <<: *govapp-env
-      SERVER_PORT: "8091"
-      EUREKA_INSTANCE_IPADDRESS: govapp-2
-    volumes:
-      - uploads:/app/uploads
-      - ./logs/govapp-2:/app/logs
-    depends_on:
-      govapp: { condition: service_started }   # χρησιμοποιεί την ίδια εικόνα
-
-  stats-worker-2:
-    <<: *java
-    profiles: [scale]
-    image: mycitygov/stats-worker
-    pull_policy: never          # τοπική εικόνα, χτίζεται από την προηγούμενη υπηρεσία
-    env_file:
-      - path: ./govapp/.env
-        required: true
-    environment:
-      <<: *stats-env
-      WORKER_NAME: stats-worker-2
-    volumes:
-      - ./logs/stats-worker-2:/app/logs
-    depends_on:
-      stats-worker: { condition: service_started }
+      kafka-init: { condition: service_completed_successfully }
 
 volumes:
   kafka-data:
