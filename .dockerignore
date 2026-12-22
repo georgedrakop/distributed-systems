@@ -1,0 +1,11 @@
+# Ό,τι δεν χρειάζεται το build. Κυρίως: κανένα .env ή log μέσα στις εικόνες.
+.git
+**/.env
+**/*.log
+**/logs/
+**/uploads/
+**/target/
+**/.idea/
+**/*.iml
+**/*.patch
+client/

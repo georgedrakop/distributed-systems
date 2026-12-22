@@ -1,0 +1,233 @@
+# MyCityGov: όλο το σύστημα με μία εντολή.
+#
+#   docker compose up -d --build                    # Kafka, registry, gateway, analytics, govapp, stats-worker
+#   docker compose --profile scale up -d --build    # + δεύτερο govapp και δεύτερος stats-worker (scale-out demo)
+#   docker compose down                             # σταματά (τα δεδομένα του Kafka μένουν στο volume)
+#
+# Είσοδος: http://localhost:8080 (gateway -> govapp). Eureka: http://localhost:8761. Analytics admin: http://localhost:8081
+#
+# Η βάση είναι η PostgreSQL του Render (απομακρυσμένη διεργασία). Τα στοιχεία της και τα κλειδιά (JWT, Gmail,
+# AbstractAPI, ADMIN_PASSWORD...) διαβάζονται από το govapp/.env, που ΔΕΝ μπαίνει στο git ούτε στις εικόνες.
+# Μην τρέχετε ταυτόχρονα και το analytics-kafka_app/compose.yaml: πιάνουν την ίδια θύρα 9092.
+#
+# Logs: docker compose logs -f govapp (κονσόλα). Όταν το govapp γράφει και σε αρχείο (logs/govapp.log, Α6),
+# το αρχείο βγαίνει στον φάκελο ./logs/<υπηρεσία> του υπολογιστή και μένει μετά το down (*.log εκτός git).
+
+name: mycitygov
+
+x-java: &java
+  restart: unless-stopped
+  environment: &java-env
+    JAVA_OPTS: "-Xmx256m"
+
+# Οι εφαρμογές του analytics-kafka_app ακούνε από προεπιλογή μόνο στο 127.0.0.1 και ψάχνουν το Eureka στο 127.0.0.1.
+# Μέσα στο Docker κάθε υπηρεσία είναι άλλος host: ακούνε σε όλες τις διευθύνσεις και βρίσκουν το Eureka ως "registry".
+# (Το defaultZone είναι κλειδί map, γι' αυτό μπαίνει με SPRING_APPLICATION_JSON και όχι ως απλή μεταβλητή.)
+x-eureka-client: &eureka-client
+  SERVER_ADDRESS: 0.0.0.0
+  SPRING_APPLICATION_JSON: '{"eureka":{"client":{"service-url":{"defaultZone":"http://registry:8761/eureka/"}}}}'
+
+x-module-build: &module-build
+  context: .
+  dockerfile: Dockerfile
+  target: module
+
+services:
+
+  # ------------------------------------------------------------------ broker
+  kafka:
+    image: apache/kafka:3.9.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9092:9092"     # για εργαλεία από τον υπολογιστή (kafka-console-consumer κ.λπ.)
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:29092,HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,HOST://127.0.0.1:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # τα topics τα δηλώνουν οι εφαρμογές (NewTopic)
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  # ------------------------------------------------------------------ service discovery και είσοδος
+  registry:
+    <<: *java
+    build:
+      <<: *module-build
+      args: { MODULE: registry }
+    image: mycitygov/registry
+    ports:
+      - "127.0.0.1:8761:8761"
+    environment:
+      <<: *java-env
+      SERVER_ADDRESS: 0.0.0.0
+
+  gateway:
+    <<: *java
+    build:
+      <<: *module-build
+      args: { MODULE: gateway }
+    image: mycitygov/gateway
+    ports:
+      - "8080:8080"               # η μόνη δημόσια είσοδος: /analytics.js, /events -> analytics-api, όλα τα άλλα -> govapp
+    environment:
+      <<: [*java-env, *eureka-client]
+    depends_on:
+      - registry
+
+  # ------------------------------------------------------------------ analytics (lab: προβολές σελίδων)
+  analytics-api:
+    <<: *java
+    build:
+      <<: *module-build
+      args: { MODULE: analytics-api }
+    image: mycitygov/analytics-api
+    environment:
+      <<: [*java-env, *eureka-client]
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      EUREKA_INSTANCE_IPADDRESS: analytics-api   # ώστε το gateway να το βρίσκει με το όνομα του container
+    depends_on:
+      kafka: { condition: service_healthy }
+      registry: { condition: service_started }
+
+  analytics-worker-1:
+    <<: *java
+    build:
+      <<: *module-build
+      args: { MODULE: analytics-worker }
+    image: mycitygov/analytics-worker
+    environment:
+      <<: *java-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      WORKER_NAME: worker-1
+    depends_on:
+      kafka: { condition: service_healthy }
+      analytics-api: { condition: service_started }   # το API δημιουργεί τα topics του analytics
+
+  analytics-worker-2:
+    <<: *java
+    image: mycitygov/analytics-worker
+    pull_policy: never          # τοπική εικόνα, χτίζεται από την προηγούμενη υπηρεσία
+    environment:
+      <<: *java-env
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      WORKER_NAME: worker-2
+    depends_on:
+      analytics-worker-1: { condition: service_started }   # χρησιμοποιεί την ίδια εικόνα
+
+  analytics-admin:
+    <<: *java
+    build:
+      <<: *module-build
+      args: { MODULE: analytics-admin }
+    image: mycitygov/analytics-admin
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      <<: [*java-env, *eureka-client]
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      kafka: { condition: service_healthy }
+      registry: { condition: service_started }
+
+  # ------------------------------------------------------------------ MyCityGov
+  govapp:
+    <<: *java
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: govapp
+    image: mycitygov/govapp
+    env_file:
+      - path: ./govapp/.env       # DB_*, JWT_SECRET, GOOGLE_*, ABSTRACT_EMAIL_API_KEY, ADMIN_PASSWORD, INTEGRATION_*
+        required: true
+    ports:
+      - "127.0.0.1:8090:8090"     # απευθείας, χωρίς gateway (για έλεγχο)
+    environment: &govapp-env
+      JAVA_OPTS: "-Xmx512m"
+      SERVER_PORT: "8090"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      LIVE_ENABLED: "true"
+      EUREKA_ENABLED: "true"
+      EUREKA_URL: http://registry:8761/eureka/
+      EUREKA_INSTANCE_IPADDRESS: govapp
+      FILE_STORAGE_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads      # κοινό για όλα τα instances του govapp (βλ. govapp-2)
+      - ./logs/govapp:/app/logs   # τα logs σε αρχείο, ορατά από τον υπολογιστή
+    depends_on:
+      kafka: { condition: service_healthy }
+      registry: { condition: service_started }
+
+  stats-worker:
+    <<: *java
+    build:
+      <<: *module-build
+      args: { MODULE: stats-worker }
+    image: mycitygov/stats-worker
+    env_file:
+      - path: ./govapp/.env       # ίδια βάση με το govapp (δικό του schema: stats.*)
+        required: true
+    environment: &stats-env
+      JAVA_OPTS: "-Xmx256m"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      WORKER_NAME: stats-worker-1
+      # Για τα demo αστοχιών (README): π.χ. WORKER_ACK_DELAY=10s docker compose up -d stats-worker
+      WORKER_ACK_DELAY: ${WORKER_ACK_DELAY:-0s}
+      WORKER_SIMULATE_FAILURES: ${WORKER_SIMULATE_FAILURES:-0}
+    volumes:
+      - ./logs/stats-worker:/app/logs
+    depends_on:
+      kafka: { condition: service_healthy }
+
+  # ------------------------------------------------------------------ scale-out demo: --profile scale
+  govapp-2:
+    <<: *java
+    profiles: [scale]
+    image: mycitygov/govapp
+    pull_policy: never          # τοπική εικόνα, χτίζεται από την προηγούμενη υπηρεσία
+    env_file:
+      - path: ./govapp/.env
+        required: true
+    environment:
+      <<: *govapp-env
+      SERVER_PORT: "8091"
+      EUREKA_INSTANCE_IPADDRESS: govapp-2
+    volumes:
+      - uploads:/app/uploads
+      - ./logs/govapp-2:/app/logs
+    depends_on:
+      govapp: { condition: service_started }   # χρησιμοποιεί την ίδια εικόνα
+
+  stats-worker-2:
+    <<: *java
+    profiles: [scale]
+    image: mycitygov/stats-worker
+    pull_policy: never          # τοπική εικόνα, χτίζεται από την προηγούμενη υπηρεσία
+    env_file:
+      - path: ./govapp/.env
+        required: true
+    environment:
+      <<: *stats-env
+      WORKER_NAME: stats-worker-2
+    volumes:
+      - ./logs/stats-worker-2:/app/logs
+    depends_on:
+      stats-worker: { condition: service_started }
+
+volumes:
+  kafka-data:
+  uploads:
