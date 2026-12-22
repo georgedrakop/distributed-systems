@@ -3,6 +3,7 @@ package com.hua.mygov.govapp.controller.mvc;
 import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
 import com.hua.mygov.govapp.core.service.features.admin.StatisticsService;
 import com.hua.mygov.govapp.core.service.features.admin.live.TrafficTotals;
+import com.hua.mygov.govapp.core.service.features.admin.live.WorkerStats;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.Statistics;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -21,7 +22,8 @@ class AdminLiveMvcControllerTest {
 
     StatisticsService statistics = mock(StatisticsService.class);
     TrafficTotals traffic = new TrafficTotals();
-    AdminLiveMvcController controller = new AdminLiveMvcController(statistics, traffic);
+    WorkerStats workerStats = new WorkerStats();
+    AdminLiveMvcController controller = new AdminLiveMvcController(statistics, traffic, workerStats);
 
     @Test
     void returnsStatsAndTraffic_withoutCache() {
@@ -34,5 +36,6 @@ class AdminLiveMvcControllerTest {
         assertThat(response.getHeaders().getCacheControl()).contains("no-store");
         assertThat(response.getBody()).containsEntry("stats", stats);
         assertThat(response.getBody().get("traffic")).isInstanceOf(TrafficTotals.Traffic.class);
+        assertThat(response.getBody()).containsEntry("workerStats", null);   // ο worker δεν έχει στείλει ακόμα
     }
 }

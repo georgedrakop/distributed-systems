@@ -16,7 +16,7 @@ import com.hua.mygov.govapp.core.service.features.common.FileStorageService;
 import com.hua.mygov.govapp.core.service.features.report.helpers.ReportInputs;
 import com.hua.mygov.govapp.core.service.model.ServiceCommands.ProblemReportCommand;
 import com.hua.mygov.govapp.core.service.model.ServiceResults.DocumentFile;
-import com.hua.mygov.govapp.core.service.features.admin.live.StatsChanged;
+import com.hua.mygov.govapp.core.events.BusinessEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -207,10 +207,9 @@ public class ReportService {
 
     // ------------------------------------------------------------------ βοηθητικά
 
-    /** Γεγονός για τα στατιστικά: δημοσιεύεται μέσα στην τρέχουσα συναλλαγή. */
+    /** Επιχειρηματικό γεγονός: δημοσιεύεται μέσα στην τρέχουσα συναλλαγή, στέλνεται στον Kafka μετά το commit. */
     private void statsChanged(ProblemReport r) {
-        Long departmentId = r.getDepartment() == null ? null : r.getDepartment().getId();
-        events.publishEvent(new StatsChanged(departmentId, "report." + r.getProblemstatus()));
+        events.publishEvent(BusinessEvent.reportChanged(r, clock.instant()));
     }
 
     private ProblemReport lockedForStaff(User employee, Long reportId) {

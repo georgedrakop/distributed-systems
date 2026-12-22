@@ -3,7 +3,7 @@ package com.hua.mygov.govapp.core.service.features.request;
 import com.hua.mygov.govapp.core.model.entity.*;
 import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
 import com.hua.mygov.govapp.core.model.repository.*;
-import com.hua.mygov.govapp.core.service.features.admin.live.StatsChanged;
+import com.hua.mygov.govapp.core.events.BusinessEvent;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
@@ -37,14 +37,7 @@ public class StatusHistoryRecorder {
         h.setChangedAt(at);
         historyRepository.save(h);
         // Κάθε αλλαγή κατάστασης αιτήματος περνά από εδώ (υποβολή, ανάθεση, απόφαση, συμπλήρωση):
-        // ένα σημείο για να ενημερωθούν τα στατιστικά.
-        events.publishEvent(new StatsChanged(departmentOf(app), "application." + to));
-    }
-
-    private static Long departmentOf(Application app) {
-        if (app.getApplicationtype() == null || app.getApplicationtype().getDepartment() == null) {
-            return null;
-        }
-        return app.getApplicationtype().getDepartment().getId();
+        // ένα σημείο για το επιχειρηματικό γεγονός.
+        events.publishEvent(BusinessEvent.applicationChanged(app, from, to, at));
     }
 }

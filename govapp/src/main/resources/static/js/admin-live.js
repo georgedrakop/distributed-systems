@@ -4,6 +4,7 @@
  * 1. Ανοίγει WebSocket στο /admin/live. Ο server στέλνει JSON:
  *      {"type":"stats",   "data":{applicationsByStatus, byDepartment[], averageDecisionHours, overdueTotal, reportsByStatus}}
  *      {"type":"traffic", "data":{visitors, views, lastViewAt, top[{visitor,total}], workers{worker:views}}}
+ *      {"type":"workerStats", "data":{worker, computedAt, applicationsByStatus, overdueTotal, byDepartment[], ...}}
  *    και γεμίζει τα ΙΔΙΑ κελιά που έφτιαξε το Thymeleaf (data-live, data-dep, data-field, data-bar).
  * 2. Αν κοπεί, ξαναπροσπαθεί σε 2, 4, 8... έως 30 s (το WebSocket δεν ξανασυνδέεται μόνο του).
  * 3. Αν αποτύχει 3 φορές στη σειρά, περνά σε απλό HTTP: GET /admin/live.json κάθε 10 s,
@@ -31,6 +32,8 @@
     let failures = 0;
     let pollTimer = null;
     let stopped = false;
+    let dbStats = null;        // τα τελευταία στατιστικά της βάσης
+    let workerStats = null;    // τα τελευταία στατιστικά του stats-worker
 
     // ------------------------------------------------------------------ κατάσταση σύνδεσης
 
@@ -89,6 +92,8 @@
     // ------------------------------------------------------------------ στατιστικά (από τη βάση)
 
     function renderStats(s) {
+        dbStats = s;
+        compareWithWorker();
         Object.entries(s.applicationsByStatus || {}).forEach(([status, n]) => setCell(live("apps." + status), n));
         Object.entries(s.reportsByStatus || {}).forEach(([status, n]) => setCell(live("reports." + status), n));
         setCell(live("overdueTotal"), s.overdueTotal);
@@ -211,6 +216,96 @@
         list.replaceChildren(...items);
     }
 
+    // ------------------------------------------------------------------ stats-worker (govapp.stats)
+
+    function renderWorker(w) {
+        workerStats = w;
+        const apps = w.applicationsByStatus || {};
+        ["PENDING", "APPROVED", "REJECTED"].forEach(status => setCell(live("worker.apps." + status), apps[status] || 0));
+        setCell(live("worker.overdueTotal"), w.overdueTotal);
+        setCell(live("worker.averageDecisionHours"), hours(w.averageDecisionHours));
+        setCell(live("worker.name"), w.worker || "-");
+        setCell(live("worker.processedEvents"), w.processedEvents);
+        setCell(live("worker.duplicatesIgnored"), w.duplicatesIgnored);
+        setCell(live("worker.lastEventType"), w.lastEventType || "-");
+        setCell(live("worker.lastCorrelationId"), w.lastCorrelationId || "-");
+        renderWorkerDepartments(live("worker.departments"), w.byDepartment || []);
+        compareWithWorker();
+        updateAgo();
+    }
+
+    function renderWorkerDepartments(tbody, departments) {
+        if (!tbody) {
+            return;
+        }
+        const before = new Map();
+        tbody.querySelectorAll("tr[data-worker-dep]").forEach(tr => before.set(tr.dataset.workerDep, tr.dataset.values));
+
+        const rows = departments.map(d => {
+            const tr = document.createElement("tr");
+            const values = [d.pending, d.approved, d.rejected, d.overdue].map(String);
+            tr.dataset.workerDep = String(d.departmentId);
+            tr.dataset.values = values.join(",");
+
+            const name = document.createElement("th");
+            name.scope = "row";
+            name.textContent = d.departmentName || "Χωρίς τμήμα";
+            tr.appendChild(name);
+
+            const old = (before.get(String(d.departmentId)) || "").split(",");
+            values.forEach((v, i) => {
+                const td = document.createElement("td");
+                td.className = "count";
+                td.textContent = v;
+                if (before.size && old[i] !== v) {
+                    td.classList.add("is-updated");
+                }
+                if (i === 3 && d.overdue > 0) {
+                    td.classList.add("figures__alert");
+                }
+                tr.appendChild(td);
+            });
+            return tr;
+        });
+        if (!rows.length) {
+            const tr = document.createElement("tr");
+            tr.className = "traffic-empty";
+            const td = document.createElement("td");
+            td.colSpan = 5;
+            td.textContent = "Ο worker δεν έχει δει ακόμα αιτήματα. Πατήστε «Συγχρονισμός worker».";
+            tr.appendChild(td);
+            rows.push(tr);
+        }
+        tbody.replaceChildren(...rows);
+    }
+
+    /** Συμφωνούν ο worker και η βάση; Σε λίγα δευτερόλεπτα μετά από κάθε αλλαγή πρέπει να συμφωνούν ξανά. */
+    function compareWithWorker() {
+        const box = live("worker.sync");
+        const badge = live("worker.agree");
+        if (!box || !badge || !workerStats || !dbStats) {
+            return;
+        }
+        const same = (a, b) => Object.keys({ ...(a || {}), ...(b || {}) })
+            .every(k => Number((a || {})[k] || 0) === Number((b || {})[k] || 0));
+        const agree = same(dbStats.applicationsByStatus, workerStats.applicationsByStatus)
+            && same(dbStats.reportsByStatus, workerStats.reportsByStatus)
+            && Number(dbStats.overdueTotal || 0) === Number(workerStats.overdueTotal || 0);
+        box.dataset.state = agree ? "agree" : "behind";
+        badge.textContent = agree ? "Συμφωνεί με τη βάση" : "Διαφέρει από τη βάση (σε αναμονή γεγονότων)";
+    }
+
+    function updateAgo() {
+        const el = live("worker.ago");
+        if (!el || !workerStats || !workerStats.computedAt) {
+            return;
+        }
+        const seconds = Math.max(0, Math.round((Date.now() - new Date(workerStats.computedAt).getTime()) / 1000));
+        el.textContent = seconds < 60
+            ? "ενημερώθηκε πριν από " + seconds + " δευτ."
+            : "ενημερώθηκε πριν από " + Math.floor(seconds / 60) + " λεπτ.";
+    }
+
     function handle(type, data) {
         if (!data) {
             return;
@@ -219,6 +314,8 @@
             renderStats(data);
         } else if (type === "traffic") {
             renderTraffic(data);
+        } else if (type === "workerStats") {
+            renderWorker(data);
         }
     }
 
@@ -289,6 +386,7 @@
             const snapshot = await response.json();
             handle("stats", snapshot.stats);
             handle("traffic", snapshot.traffic);
+            handle("workerStats", snapshot.workerStats);
             showStatus("polling");
         } catch (e) {
             showStatus("offline");                     // ούτε HTTP: ο server δεν απαντά
@@ -328,5 +426,6 @@
         }
     };
 
+    setInterval(updateAgo, 1000);
     connect();
 })();

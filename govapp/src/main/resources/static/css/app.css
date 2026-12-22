@@ -537,3 +537,18 @@ section[id] { scroll-margin-top: 1rem; }
 @media (max-width: 52rem) {
     .traffic-grid { grid-template-columns: 1fr; }
 }
+
+/* ---------- Stats-worker (ενότητα #worker της Διαχείρισης) ---------- */
+.worker-sync { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin: 0 0 1rem; }
+.worker-sync__badge {
+    display: inline-block; padding: 0.25rem 0.75rem; border: 1px solid var(--rule); border-radius: 999px;
+    background: var(--surface); color: var(--ink-soft); font-size: var(--step--1); font-weight: 600;
+}
+.worker-sync[data-state="agree"] .worker-sync__badge { color: var(--approved); background: var(--approved-bg); border-color: currentColor; }
+.worker-sync[data-state="behind"] .worker-sync__badge { color: var(--pending); background: var(--pending-bg); border-color: currentColor; }
+.worker-sync__ago { color: var(--ink-soft); font-size: var(--step--1); font-variant-numeric: tabular-nums; }
+.worker-facts { display: grid; grid-template-columns: auto 1fr; gap: 0.375rem 1rem; margin: 0.5rem 0 1.25rem; }
+.worker-facts dt { color: var(--ink-soft); }
+.worker-facts dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.worker-facts__code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 400; font-size: var(--step--1); }
+.worker-resync .hint { margin-top: 0.5rem; }

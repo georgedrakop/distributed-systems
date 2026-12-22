@@ -43,7 +43,10 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      # Το μήνυμα θεωρείται σταλμένο όταν το γράψει ο broker· οι επαναποστολές δεν γράφουν διπλά.
+      acks: all
       properties:
+        enable.idempotence: true
         # Αν ο Kafka δεν απαντά, η αποστολή αποτυγχάνει μέσα σε 2 s αντί να περιμένει 60 s.
         max.block.ms: 2000
         request.timeout.ms: 5000
@@ -51,6 +54,9 @@ spring:
     consumer:
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    admin:
+      # Αν ένα topic υπάρχει με άλλες ρυθμίσεις (π.χ. retention), το Spring τις διορθώνει στην εκκίνηση.
+      modify-topic-configs: true
 
 server:
   # Κάθε instance σε δική του θύρα (SERVER_PORT). Οι χρήστες μπαίνουν από το gateway στο 8080.
@@ -120,6 +126,12 @@ app:
   overdue:
     cron: "0 0 * * * *"   # UC-17, κάθε ώρα
   live:
-    # false: τα γεγονότα StatsChanged δεν στέλνονται στον Kafka (π.χ. στα tests, όπου δεν τρέχει broker).
+    # false: τα επιχειρηματικά γεγονότα δεν στέλνονται στον Kafka (π.χ. στα tests, όπου δεν τρέχει broker).
     enabled: ${LIVE_ENABLED:true}
     topic: govapp.changes
+    stats-topic: govapp.stats
+
+logging:
+  pattern:
+    # Το correlation ID του αιτήματος σε κάθε γραμμή log (CorrelationIdFilter).
+    correlation: "[%X{correlationId:-}] "

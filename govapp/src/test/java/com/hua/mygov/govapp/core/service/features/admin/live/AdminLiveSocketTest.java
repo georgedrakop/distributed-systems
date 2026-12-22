@@ -15,6 +15,7 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -36,7 +37,8 @@ class AdminLiveSocketTest {
     StatisticsService statistics = mock(StatisticsService.class);
     TrafficTotals traffic = new TrafficTotals();
     ObjectMapper json = new ObjectMapper().registerModule(new JavaTimeModule());
-    AdminLiveSocket socket = new AdminLiveSocket(statistics, traffic, json);
+    WorkerStats workerStats = new WorkerStats();
+    AdminLiveSocket socket = new AdminLiveSocket(statistics, traffic, workerStats, json);
 
     Statistics stats = new Statistics(Map.of(Applicationstatus.PENDING, 2L), List.of(), null, 0, Map.of());
 
@@ -81,6 +83,26 @@ class AdminLiveSocketTest {
         socket.statsChanged();
 
         verify(admin, timeout(2000).times(3)).sendMessage(any());
+    }
+
+    @Test
+    void workerStats_areSentWhenTheyArrive_andIncludedInTheNextSnapshot() throws Exception {
+        WebSocketSession admin = session("s4", "ROLE_ADMIN");
+        socket.afterConnectionEstablished(admin);
+        verify(admin, timeout(2000).times(2)).sendMessage(any());   // χωρίς workerStats: δεν έχουν έρθει ακόμα
+
+        workerStats.update(new WorkerStats.Snapshot("stats-worker-1", Instant.parse("2026-12-22T10:00:00Z"),
+                "e1", "APPLICATION_STATUS_CHANGED", "c1", 1, 0, Map.of("PENDING", 1L), 0, null, Map.of(), List.of()));
+        socket.workerStatsChanged();
+
+        ArgumentCaptor<TextMessage> sent = ArgumentCaptor.forClass(TextMessage.class);
+        verify(admin, timeout(2000).times(3)).sendMessage(sent.capture());
+        assertThat(sent.getAllValues().get(2).getPayload())
+                .contains("\"type\":\"workerStats\"").contains("\"worker\":\"stats-worker-1\"");
+
+        WebSocketSession late = session("s5", "ROLE_ADMIN");
+        socket.afterConnectionEstablished(late);
+        verify(late, timeout(2000).times(3)).sendMessage(any());    // stats, traffic, workerStats
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.hua.mygov.govapp.core.service.features.request;
 
+import com.hua.mygov.govapp.core.events.BusinessEvent;
 import com.hua.mygov.govapp.core.model.entity.*;
 import com.hua.mygov.govapp.core.model.enums.Applicationstatus;
 import com.hua.mygov.govapp.core.model.enums.Role;
@@ -8,7 +9,6 @@ import com.hua.mygov.govapp.core.service.exception.BusinessRuleException;
 import com.hua.mygov.govapp.core.service.exception.ConflictException;
 import com.hua.mygov.govapp.core.service.exception.ForbiddenException;
 import com.hua.mygov.govapp.core.service.exception.NotFoundException;
-import com.hua.mygov.govapp.core.service.features.admin.live.StatsChanged;
 import com.hua.mygov.govapp.core.service.features.catalog.CatalogService;
 import com.hua.mygov.govapp.core.service.features.common.ActorLoader;
 import com.hua.mygov.govapp.core.service.features.common.FileStorageService;
@@ -62,7 +62,7 @@ class RequestServiceTest {
     CatalogService catalog = mock(CatalogService.class);
     ProtocolNumberGenerator protocols = mock(ProtocolNumberGenerator.class);
     PlatformTransactionManager txManager = mock(PlatformTransactionManager.class);
-    /** Τα γεγονότα StatsChanged που δημοσιεύτηκαν. */
+    /** Τα επιχειρηματικά γεγονότα (BusinessEvent) που δημοσιεύτηκαν. */
     List<Object> publishedEvents = new ArrayList<>();
     Clock clock = Clock.fixed(Instant.parse("2026-12-07T10:00:00Z"), ZoneId.of("Europe/Athens"));
 
@@ -263,8 +263,19 @@ class RequestServiceTest {
         assertThat(app.getStatus()).isEqualTo(Applicationstatus.APPROVED);
         assertThat(app.getDecidedAt()).isEqualTo(clock.instant());
         verify(history).save(any(StatusHistory.class));
-        // το γεγονός φέρει το τμήμα του τύπου αιτήματος και τη νέα κατάσταση
-        assertThat(publishedEvents).containsExactly(new StatsChanged(dep1.getId(), "application.APPROVED"));
+        // το γεγονός φέρει το τμήμα του τύπου αιτήματος, τη μετάβαση και την κατάσταση μετά την αλλαγή
+        assertThat(publishedEvents).singleElement().isInstanceOfSatisfying(BusinessEvent.class, e -> {
+            assertThat(e.schemaVersion()).isEqualTo(BusinessEvent.SCHEMA_VERSION);
+            assertThat(e.type()).isEqualTo(BusinessEvent.APPLICATION_STATUS_CHANGED);
+            assertThat(e.eventId()).isNotBlank();
+            assertThat(e.correlationId()).isNotBlank();
+            assertThat(e.key()).isEqualTo(dep1.getId().toString());
+            assertThat(e.entityId()).isEqualTo(42L);
+            assertThat(e.fromStatus()).isEqualTo("PENDING");
+            assertThat(e.toStatus()).isEqualTo("APPROVED");
+            assertThat(e.decidedAt()).isEqualTo(clock.instant());
+            assertThat(e.occurredAt()).isEqualTo(clock.instant());
+        });
     }
 
     @Test
@@ -315,7 +326,13 @@ class RequestServiceTest {
         // μόνο το εκπρόθεσμο πηγαίνει στο bulk UPDATE· τα entities δεν αλλάζουν (όχι dirty checking, Π2)
         verify(applications).markOverdue(List.of(1L));
         assertThat(late.isOverdue()).isFalse();
-        assertThat(publishedEvents).containsExactly(new StatsChanged(null, "application.overdue"));
+        // ένα γεγονός ανά εκπρόθεσμο αίτημα, με το τμήμα του
+        assertThat(publishedEvents).singleElement().isInstanceOfSatisfying(BusinessEvent.class, e -> {
+            assertThat(e.type()).isEqualTo(BusinessEvent.APPLICATION_OVERDUE);
+            assertThat(e.entityId()).isEqualTo(1L);
+            assertThat(e.departmentId()).isEqualTo(dep1.getId());
+            assertThat(e.overdue()).isTrue();
+        });
     }
 
     @Test
