@@ -72,6 +72,9 @@ public class SecurityConfig {
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         .requestMatchers("/css/**", "/js/**", "/images/**").permitAll()
+                        // Τα σερβίρει το gateway (analytics-api). Αν φτάσουν εδώ (govapp χωρίς gateway): 404 και όχι
+                        // redirect στο /login, αλλιώς μετά τη σύνδεση ο χρήστης θα κατέληγε στο /analytics.js.
+                        .requestMatchers("/analytics.js", "/events").permitAll()
                         .requestMatchers("/", "/login", "/register", "/verify", "/verify/**", "/error").permitAll()
                         .requestMatchers("/catalog", "/catalog/**").permitAll()
                         // Ρόλοι ανά URL (πρώτο επίπεδο). Στους MVC controllers υπάρχει και @PreAuthorize ανά μέθοδο.
