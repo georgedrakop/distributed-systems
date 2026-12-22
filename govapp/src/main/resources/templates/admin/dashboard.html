@@ -8,6 +8,9 @@
        departments  List<Department>
        typeForm     CreateTypeForm  (name, description, departmentId, mitosId, deadlineDays)
        staffForm    CreateStaffForm (username, email, password, role, departmentId)
+     Live: το /js/admin-live.js ανοίγει WebSocket /admin/live (ή, αν δεν ανοίγει, ζητά GET /admin/live.json)
+           και γεμίζει τα κελιά με data-live / data-dep / data-field / data-bar.
+           Χωρίς JavaScript η σελίδα δείχνει ό,τι ήταν στη βάση τη στιγμή που άνοιξε.
      POST /admin/types              νέα υπηρεσία (μετά → GET /admin/types/{id}, admin/type-form)
      POST /admin/types/{id}/active  (active=true|false)
      POST /admin/departments        (name, description)
@@ -18,9 +21,16 @@
 <header th:replace="~{fragments/layout :: header('admin')}"></header>
 
 <main id="main">
-    <div class="page-head">
-        <h1>Διαχείριση</h1>
-        <p>Στατιστικά, υπηρεσίες, τμήματα και λογαριασμοί προσωπικού του Δήμου.</p>
+    <div class="page-head page-head--action">
+        <div>
+            <h1>Διαχείριση</h1>
+            <p>Στατιστικά, υπηρεσίες, τμήματα και λογαριασμοί προσωπικού του Δήμου.</p>
+        </div>
+        <!-- Κατάσταση της σύνδεσης. data-state: static | connecting | live | polling | offline | expired -->
+        <p id="live-status" class="live-status" data-state="static" role="status" aria-live="polite">
+            <span class="live-status__dot" aria-hidden="true"></span>
+            <span class="live-status__text">Στοιχεία τη στιγμή που άνοιξε η σελίδα</span>
+        </p>
     </div>
 
     <div th:replace="~{fragments/layout :: flash}"></div>
@@ -38,7 +48,7 @@
         <dl class="figures">
             <div class="figures__item" th:each="e : ${s.applicationsByStatus}">
                 <dt><span th:replace="~{fragments/status :: badge(${e.key})}" class="status status--PENDING">Σε εξέλιξη</span></dt>
-                <dd th:text="${e.value}">42</dd>
+                <dd th:text="${e.value}" th:data-live="|apps.${e.key}|">42</dd>
             </div>
             <div class="figures__item" th:remove="all">
                 <dt><span class="status status--APPROVED">Εγκρίθηκε</span></dt><dd>318</dd>
@@ -48,11 +58,11 @@
             </div>
             <div class="figures__item">
                 <dt>Εκπρόθεσμα</dt>
-                <dd class="figures__alert" th:text="${s.overdueTotal}">6</dd>
+                <dd class="figures__alert" th:text="${s.overdueTotal}" data-live="overdueTotal">6</dd>
             </div>
             <div class="figures__item">
                 <dt>Μέσος χρόνος απόφασης</dt>
-                <dd th:text="${s.averageDecisionHours != null}
+                <dd data-live="averageDecisionHours" th:text="${s.averageDecisionHours != null}
                         ? ${#numbers.formatDecimal(s.averageDecisionHours, 1, 1)} + ' ώρες' : '-'">31,5 ώρες</dd>
             </div>
         </dl>
@@ -80,17 +90,17 @@
                     </tr>
                     </thead>
                     <tbody>
-                    <tr th:each="d : ${s.byDepartment}">
+                    <tr th:each="d : ${s.byDepartment}" th:data-dep="${d.departmentId}">
                         <th scope="row" th:text="${d.departmentName}">Δημοτολόγιο</th>
-                        <td class="count" th:text="${d.pending}">18</td>
-                        <td class="count" th:text="${d.approved}">142</td>
-                        <td class="count" th:text="${d.rejected}">9</td>
-                        <td class="count" th:classappend="${d.overdue > 0} ? 'figures__alert'" th:text="${d.overdue}">3</td>
+                        <td class="count" data-field="pending" th:text="${d.pending}">18</td>
+                        <td class="count" data-field="approved" th:text="${d.approved}">142</td>
+                        <td class="count" data-field="rejected" th:text="${d.rejected}">9</td>
+                        <td class="count" data-field="overdue" th:classappend="${d.overdue > 0} ? 'figures__alert'" th:text="${d.overdue}">3</td>
                         <td class="col-bar">
                             <div class="bar" aria-hidden="true">
-                                <span class="bar__seg bar__seg--pending" th:style="|width: ${d.pending * 100.0 / max}%|" style="width: 10%"></span>
-                                <span class="bar__seg bar__seg--approved" th:style="|width: ${d.approved * 100.0 / max}%|" style="width: 84%"></span>
-                                <span class="bar__seg bar__seg--rejected" th:style="|width: ${d.rejected * 100.0 / max}%|" style="width: 5%"></span>
+                                <span class="bar__seg bar__seg--pending" data-bar="pending" th:style="|width: ${d.pending * 100.0 / max}%|" style="width: 10%"></span>
+                                <span class="bar__seg bar__seg--approved" data-bar="approved" th:style="|width: ${d.approved * 100.0 / max}%|" style="width: 84%"></span>
+                                <span class="bar__seg bar__seg--rejected" data-bar="rejected" th:style="|width: ${d.rejected * 100.0 / max}%|" style="width: 5%"></span>
                             </div>
                         </td>
                     </tr>
@@ -107,7 +117,7 @@
         <dl class="figures">
             <div class="figures__item" th:each="e : ${s.reportsByStatus}">
                 <dt><span th:replace="~{fragments/status :: badge(${e.key})}" class="status status--SUBMITTED">Υποβλήθηκε</span></dt>
-                <dd th:text="${e.value}">23</dd>
+                <dd th:text="${e.value}" th:data-live="|reports.${e.key}|">23</dd>
             </div>
             <div class="figures__item" th:remove="all">
                 <dt><span class="status status--RESOLVED">Επιλύθηκε</span></dt><dd>154</dd>
@@ -313,5 +323,6 @@
 </main>
 
 <footer th:replace="~{fragments/layout :: footer}"></footer>
+<script th:src="@{/js/admin-live.js}" defer></script>
 </body>
 </html>
