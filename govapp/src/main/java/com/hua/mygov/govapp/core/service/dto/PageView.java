@@ -1,5 +1,6 @@
 package com.hua.mygov.govapp.core.service.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.function.Function;
 import org.springframework.data.domain.Page;
@@ -19,11 +20,17 @@ import org.springframework.data.domain.Sort;
  * @param totalElements σύνολο εγγραφών σε όλες τις σελίδες
  * @param totalPages    σύνολο σελίδων
  */
+@Schema(description = "Σελίδα αποτελεσμάτων, ταξινομημένη κατά id")
 public record PageView<T>(
+        @Schema(description = "Οι εγγραφές της σελίδας")
         List<T> content,
+        @Schema(description = "Αριθμός σελίδας, από 0", example = "0")
         int page,
+        @Schema(description = "Εγγραφές ανά σελίδα (1–100)", example = "20")
         int size,
+        @Schema(description = "Συνολικό πλήθος εγγραφών", example = "57")
         long totalElements,
+        @Schema(description = "Συνολικό πλήθος σελίδων", example = "3")
         int totalPages
 ) {
 
