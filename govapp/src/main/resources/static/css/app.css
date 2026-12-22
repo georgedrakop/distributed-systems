@@ -525,3 +525,15 @@ section[id] { scroll-margin-top: 1rem; }
     .is-updated, .live-status[data-state="live"] .live-status__dot { animation: none; }
     .bar__seg { transition: none; }
 }
+
+/* ---------- Κίνηση στο site (ενότητα #traffic της Διαχείρισης) ---------- */
+.figures__time { font-size: var(--step-2); }
+.traffic-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0 2rem; align-items: start; }
+.bar__seg--traffic { background: var(--petrol); }
+.worker-list { list-style: none; margin: 0.5rem 0 0; padding: 0; border-top: 1px solid var(--rule); }
+.worker-list li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 0; border-bottom: 1px solid var(--rule); }
+.worker-list__count { font-weight: 700; font-variant-numeric: tabular-nums; }
+.traffic-empty, .traffic-empty td { color: var(--ink-soft); }
+@media (max-width: 52rem) {
+    .traffic-grid { grid-template-columns: 1fr; }
+}

@@ -37,6 +37,7 @@
 
     <nav class="tabs tabs--anchors" aria-label="Ενότητες διαχείρισης">
         <a href="#overview">Επισκόπηση</a>
+        <a href="#traffic">Κίνηση</a>
         <a href="#types">Υπηρεσίες</a>
         <a href="#departments">Τμήματα</a>
         <a href="#staff">Λογαριασμοί</a>
@@ -126,6 +127,57 @@
                 <dt><span class="status status--REJECTED">Απορρίφθηκε</span></dt><dd>11</dd>
             </div>
         </dl>
+    </section>
+
+    <!-- ===================== Κίνηση (analytics.counts του Kafka) =====================
+         Τα νούμερα τα γεμίζει το admin-live.js μόλις συνδεθεί (WebSocket ή /admin/live.json). -->
+    <section id="traffic" class="section">
+        <h2>Κίνηση στο site</h2>
+        <p class="section__lead">Προβολές σελίδων όπως τις μετρούν οι workers του Kafka. Ένας επισκέπτης είναι ένας browser (cookie), όχι λογαριασμός.</p>
+        <dl class="figures">
+            <div class="figures__item">
+                <dt>Επισκέπτες</dt>
+                <dd data-live="traffic.visitors">–</dd>
+            </div>
+            <div class="figures__item">
+                <dt>Προβολές σελίδων</dt>
+                <dd data-live="traffic.views">–</dd>
+            </div>
+            <div class="figures__item">
+                <dt>Τελευταία προβολή</dt>
+                <dd class="figures__time" data-live="traffic.lastViewAt">–</dd>
+            </div>
+        </dl>
+
+        <div class="traffic-grid">
+            <div>
+                <h3 class="subhead">Συχνότεροι επισκέπτες</h3>
+                <div class="table-wrap">
+                    <table class="traffic-top">
+                        <caption class="visually-hidden">Οι δέκα επισκέπτες με τις περισσότερες προβολές</caption>
+                        <thead>
+                        <tr>
+                            <th scope="col">Επισκέπτης</th>
+                            <th scope="col" class="count">Προβολές</th>
+                            <th scope="col" class="col-bar"><span class="visually-hidden">Σύγκριση</span></th>
+                        </tr>
+                        </thead>
+                        <tbody data-live="traffic.top">
+                        <tr class="traffic-empty">
+                            <td colspan="3">Αναμονή για δεδομένα…</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div>
+                <h3 class="subhead">Προβολές ανά worker</h3>
+                <p class="hint">Κάθε worker μετρά τα partitions του topic που του ανέθεσε ο Kafka.</p>
+                <ul class="worker-list" data-live="traffic.workers">
+                    <li class="traffic-empty">Αναμονή για δεδομένα…</li>
+                </ul>
+            </div>
+        </div>
     </section>
 
     <!-- ===================== Υπηρεσίες ===================== -->
