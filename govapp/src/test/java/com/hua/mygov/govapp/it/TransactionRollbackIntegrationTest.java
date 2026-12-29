@@ -117,10 +117,10 @@ class TransactionRollbackIntegrationTest {
         employee = user("employee" + suffix, Role.EMPLOYEE, department);
     }
 
-    /** Έλεγχος ότι οι τρεις εγγραφές γίνονται μαζί όταν ΔΕΝ υπάρχει αποτυχία (το trigger δεν ενεργοποιείται). */
     @Test
     void submit_withoutFailure_writesApplicationDocumentsHistoryAndFiles() throws IOException {
         long filesBefore = countFiles();
+        long outboxBefore = outboxRows();
 
         Application app = requestSubmissionService.submit(citizen.getId(), new SubmitApplicationCommand(
                 type.getId(), "κανονική υποβολή", List.of(pdf("a.pdf"), pdf("b.pdf")), UUID.randomUUID().toString()));
@@ -129,12 +129,13 @@ class TransactionRollbackIntegrationTest {
         assertThat(documents.findByApplicationId(app.getId())).hasSize(2);
         assertThat(history.findByApplicationIdOrderByChangedAtAsc(app.getId())).hasSize(1);
         assertThat(countFiles()).isEqualTo(filesBefore + 2);
+        assertThat(outboxRows()).as("μία γραμμή outbox με το commit").isEqualTo(outboxBefore + 1);
     }
 
     /**
-     * TX-1: αποτυχία στο INSERT του ιστορικού, ΑΦΟΥ έχουν γραφτεί το αίτημα και 2 δικαιολογητικά.
-     * Αποτέλεσμα: κανένα αίτημα, κανένα δικαιολογητικό, κανένα ιστορικό, κανένα αρχείο. Ούτε το idempotency key
-     * μένει, άρα ο πολίτης μπορεί να ξαναπροσπαθήσει με το ίδιο κλειδί.
+     - TX-1: αποτυχία στο INSERT του ιστορικού, ΑΦΟΥ έχουν γραφτεί το αίτημα και 2 δικαιολογητικά.
+     - Αποτέλεσμα: κανένα αίτημα, κανένα δικαιολογητικό, κανένα ιστορικό, κανένα αρχείο. Ούτε το idempotency key
+     - μένει, άρα ο πολίτης μπορεί να ξαναπροσπαθήσει με το ίδιο κλειδί.
      */
     @Test
     void submit_failureAtLastWrite_rollsBackApplicationAndDocuments_andDeletesFiles() throws IOException {
@@ -142,6 +143,7 @@ class TransactionRollbackIntegrationTest {
         long documentsBefore = documents.count();
         long historyBefore = history.count();
         long filesBefore = countFiles();
+        long outboxBefore = outboxRows();
         String key = UUID.randomUUID().toString();
 
         assertThatThrownBy(() -> requestSubmissionService.submit(citizen.getId(), new SubmitApplicationCommand(
@@ -153,6 +155,7 @@ class TransactionRollbackIntegrationTest {
         assertThat(history.count()).as("ιστορικό").isEqualTo(historyBefore);
         assertThat(applications.findByIdempotencyKey(key)).as("idempotency key").isEmpty();
         assertThat(countFiles()).as("αρχεία στον δίσκο (και στο tmp/)").isEqualTo(filesBefore);
+        assertThat(outboxRows()).as("καμία γραμμή outbox μετά το rollback").isEqualTo(outboxBefore);
 
         // Επανάληψη από τον πολίτη με το ΙΔΙΟ κλειδί: δημιουργείται κανονικά (δεν υπάρχει «μισό» αίτημα να επιστραφεί)
         Application retry = requestSubmissionService.submit(citizen.getId(), new SubmitApplicationCommand(
@@ -163,13 +166,14 @@ class TransactionRollbackIntegrationTest {
     }
 
     /**
-     * TX-2: η απόφαση κάνει UPDATE του αιτήματος και INSERT στο ιστορικό. Αποτυχία στο INSERT: το αίτημα μένει PENDING,
-     * χωρίς ημερομηνία και αιτιολογία απόφασης, με ένα μόνο ιστορικό (της υποβολής). Μετά η απόφαση γίνεται κανονικά.
+     - TX-2: η απόφαση κάνει UPDATE του αιτήματος και INSERT στο ιστορικό. Αποτυχία στο INSERT: το αίτημα μένει PENDING,
+     - χωρίς ημερομηνία και αιτιολογία απόφασης, με ένα μόνο ιστορικό (της υποβολής). Μετά η απόφαση γίνεται κανονικά.
      */
     @Test
     void decide_failureAtHistoryInsert_keepsApplicationPending() {
         Application app = requestSubmissionService.submit(citizen.getId(), new SubmitApplicationCommand(
                 type.getId(), "για απόφαση", List.of(), UUID.randomUUID().toString()));
+        long outboxBefore = outboxRows();
 
         assertThatThrownBy(() -> staffRequestService.decide(employee.getId(), app.getId(), Decision.REJECT, FORCE))
                 .hasStackTraceContaining("forced failure");
@@ -179,6 +183,7 @@ class TransactionRollbackIntegrationTest {
         assertThat(reloaded.getDecidedAt()).isNull();
         assertThat(reloaded.getDecisionReason()).isNull();
         assertThat(history.findByApplicationIdOrderByChangedAtAsc(app.getId())).hasSize(1);
+        assertThat(outboxRows()).as("η αποτυχημένη απόφαση δεν αφήνει γραμμή").isEqualTo(outboxBefore);
 
         // Το rollback απελευθέρωσε και το lock (FOR UPDATE): η επόμενη απόφαση περνά
         staffRequestService.decide(employee.getId(), app.getId(), Decision.REJECT, "Ελλιπή στοιχεία");
@@ -230,5 +235,9 @@ class TransactionRollbackIntegrationTest {
         u.setDepartment(department);
         u.setCreatedAt(Instant.now());
         return users.save(u);
+    }
+
+    private long outboxRows() {
+        return jdbc.queryForObject("SELECT count(*) FROM outbox_event", Long.class);
     }
 }
