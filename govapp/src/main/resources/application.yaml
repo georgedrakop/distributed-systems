@@ -134,7 +134,8 @@ app:
   outbox:
     interval: 1s              # κάθε πόσο τρέχει το relay
     batch-size: 100           # γραμμές ανά γύρο
-    max-backoff: 60s          # 1, 2, 4s... έως 60s      retention: 7d             # τα SENT σβήνονται μετά από 7 ημέρες
+    max-backoff: 60s          # 1, 2, 4s... έως 60s
+    retention: 7d             # τα SENT σβήνονται μετά από 7 ημέρες
     cleanup-cron: "0 30 3 * * *" # 03:30 κάθε μέρα
     debug-delay-after-send: 0s # ΜΟΝΟ για το demo: αναμονή ανάμεσα σε send και SENT
 
