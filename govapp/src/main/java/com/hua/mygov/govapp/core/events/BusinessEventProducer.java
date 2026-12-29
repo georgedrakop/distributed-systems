@@ -13,10 +13,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
+
 
 /**
  * Producer: γράφει κάθε {@link BusinessEvent} στο topic {@code govapp.changes}.
@@ -47,8 +45,7 @@ public class BusinessEventProducer {
         this.topic = topic;
     }
 
-    @Async("externalCallsExecutor")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+
     public void publish(BusinessEvent event) {
         MDC.put(CorrelationId.MDC_KEY, event.correlationId());
         try {

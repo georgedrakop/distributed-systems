@@ -74,4 +74,20 @@ public class OutboxEvent {
     public Status getStatus() { return status; }
     public int getAttempts() { return attempts; }
     public Instant getNextAttemptAt() { return nextAttemptAt; }
+
+    public String getEventType() {
+        return eventType;
+    }
+
+    public String getEventKey() {
+        return eventKey;
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public Instant getCreatedAt() {
+        return createdAt;
+    }
 }
